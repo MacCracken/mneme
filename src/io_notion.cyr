@@ -6,6 +6,7 @@
 # Hand-implements the Rust regexes for a trailing/embedded 32-hex Notion UUID.
 # Requires (include first): core_frontmatter, io_wikilink, io_obsidian (ImportedNote + its helpers,
 # as the Rust file `use`s crate::import_obsidian::ImportedNote), plus fs/io from the stdlib.
+include "src/core_text.cyr"
 
 fn _ntn_is_ws(c): i64 { if (c == 32 || c == 9 || c == 10 || c == 13) { return 1; } return 0; }
 fn _ntn_is_hex(c): i64 { if ((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return 1; } return 0; }
@@ -43,42 +44,8 @@ fn _ntn_replace_all(s: Str, from_cstr, to_cstr): i64 {
     return str_builder_build(sb);
 }
 
-# slug: alnum or '/' -> lowercase, else '-'; collapse '-' runs; trim '-'
-fn mneme_io_notion_slug_path(title: Str): i64 {
-    var n = str_len(title);
-    var d = str_data(title);
-    var tmp = str_builder_new();
-    var i = 0;
-    while (i < n) {
-        var c = load8(d + i);
-        if ((c >= 48 && c <= 57) || (c >= 97 && c <= 122) || c == 47) { str_builder_putc(tmp, c); }
-        elif (c >= 65 && c <= 90) { str_builder_putc(tmp, c + 32); }
-        else { str_builder_putc(tmp, 45); }
-        i = i + 1;
-    }
-    var mapped = str_builder_build(tmp);
-    var mn = str_len(mapped);
-    var md = str_data(mapped);
-    var out = str_builder_new();
-    var start = 0;
-    var first = 1;
-    var k = 0;
-    while (k <= mn) {
-        var isend = 0;
-        if (k == mn) { isend = 1; }
-        elif (load8(md + k) == 45) { isend = 1; }
-        if (isend == 1) {
-            if (k > start) {
-                if (first == 0) { str_builder_putc(out, 45); }
-                str_builder_add(out, str_substr(mapped, start, k));
-                first = 0;
-            }
-            start = k + 1;
-        }
-        k = k + 1;
-    }
-    return str_builder_build(out);
-}
+# slug, with '/' kept so a nested page keeps its folders
+fn mneme_io_notion_slug_path(title: Str): i64 { return mneme_core_text_slug(title, 47); }
 
 # clean_notion_title -> pair [title@0, cleaned@8]. Strips trailing "\s+<32hex>".
 fn mneme_io_notion_clean_title(title: Str): i64 {

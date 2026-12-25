@@ -3,6 +3,8 @@
 # knowledge-base cross-reference mentioned in the Rust doc-comment is not wired
 # in the Rust source either — extraction is purely local). f64 score is an
 # IEEE-754 bit pattern (Cyrius convention).
+include "src/core_text.cyr"
+include "src/core_sort.cyr"
 
 enum ConceptKind { CONCEPT_KIND_TOPIC; CONCEPT_KIND_ENTITY; CONCEPT_KIND_KEY_TERM; }
 
@@ -33,13 +35,15 @@ fn mneme_ai_concept_kind_str(kind): i64 {
     if (kind == CONCEPT_KIND_ENTITY) { return str_from("entity"); }
     return str_from("key_term");
 }
-# minimal serde (score omitted — f64 formatting deferred; tests only check the kind string)
+# the JSON serde_json writes (1.4.0: with the score, which was left out)
 fn mneme_ai_concept_to_json(c): i64 {
     var sb = str_builder_new();
     str_builder_add_cstr(sb, "{\"term\":");
     str_builder_add_json_str(sb, load64(c));
     str_builder_add_cstr(sb, ",\"kind\":");
     str_builder_add_json_str(sb, mneme_ai_concept_kind_str(load64(c + 8)));
+    str_builder_add_cstr(sb, ",\"score\":");
+    fmt_float_serde(sb, load64(c + 16));
     str_builder_add_cstr(sb, ",\"occurrences\":");
     str_builder_add_int(sb, load64(c + 24));
     str_builder_add_cstr(sb, "}");
@@ -47,36 +51,7 @@ fn mneme_ai_concept_to_json(c): i64 {
 }
 
 # lowercase, split on non-alphanumeric (keeping '-' and '_')
-fn mneme_ai_tokenize(text: Str): i64 {
-    var out = vec_new();
-    var n = str_len(text);
-    var d = str_data(text);
-    var start = 0;
-    var i = 0;
-    while (i <= n) {
-        var issep = 1;
-        if (i < n) {
-            var c = load8(d + i);
-            if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95) { issep = 0; }
-        }
-        if (issep == 1) {
-            if (i > start) {
-                var sb = str_builder_new();
-                var j = start;
-                while (j < i) {
-                    var ch = load8(d + j);
-                    if (ch >= 65 && ch <= 90) { ch = ch + 32; }
-                    str_builder_putc(sb, ch);
-                    j = j + 1;
-                }
-                vec_push(out, str_builder_build(sb));
-            }
-            start = i + 1;
-        }
-        i = i + 1;
-    }
-    return out;
-}
+fn mneme_ai_tokenize(text: Str): i64 { return mneme_core_text_words(text, 1); }
 
 fn _concepts_stopwords(): i64 {
     return str_from(" the a an and or but in on at to for of with by from as is was are were be been being have has had do does did will would could should may might shall can this that these those it its not no nor so if then than too very just about above after again all also any because before between both each few more most other some such through under until when where which while who whom why how what there here into over ");
@@ -147,21 +122,7 @@ fn mneme_ai_extract_concepts(content: Str): i64 {
         }
         i = i + 1;
     }
-    # sort by score descending (bubble)
-    var m = vec_len(concepts);
-    var a = 0;
-    while (a < m) {
-        var b = 0;
-        while (b + 1 + a < m) {
-            if (f64_ge(mneme_ai_concept_score(vec_get(concepts, b)), mneme_ai_concept_score(vec_get(concepts, b + 1))) == 0) {
-                var tmp = vec_get(concepts, b);
-                vec_set(concepts, b, vec_get(concepts, b + 1));
-                vec_set(concepts, b + 1, tmp);
-            }
-            b = b + 1;
-        }
-        a = a + 1;
-    }
+    mneme_core_sort_f64_desc(concepts, 16);   # score
     # truncate to 20
     var out = vec_new();
     var k = 0;

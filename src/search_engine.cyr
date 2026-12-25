@@ -3,37 +3,12 @@
 # tokenize (lowercase, alnum runs) across title+body+tags → term→postings(doc-id set);
 # search = OR-match query terms, rank by #matched terms (Tantivy's exact BM25 scores
 # aren't observable in the tests, which check membership + counts). Requires core_uuid.
+include "src/core_text.cyr"
 
-fn _fte_is_alnum(c): i64 { if ((c >= 48 && c <= 57) || (c >= 97 && c <= 122) || (c >= 65 && c <= 90)) { return 1; } return 0; }
-fn _fte_lower(s: Str): i64 {
-    var n = str_len(s);
-    var buf = alloc(n);
-    var d = str_data(s);
-    var i = 0;
-    while (i < n) {
-        var c = load8(d + i);
-        if (c >= 65 && c <= 90) { store8(buf + i, c + 32); } else { store8(buf + i, c); }
-        i = i + 1;
-    }
-    return str_new(buf, n);
-}
-fn _fte_tokenize(text: Str): i64 {
-    var out = vec_new();
-    var n = str_len(text);
-    var d = str_data(text);
-    var i = 0;
-    while (i < n) {
-        while (i < n && _fte_is_alnum(load8(d + i)) == 0) { i = i + 1; }
-        var start = i;
-        while (i < n && _fte_is_alnum(load8(d + i)) == 1) { i = i + 1; }
-        if (i > start) { vec_push(out, _fte_lower(str_substr(text, start, i))); }
-    }
-    return out;
-}
 # the distinct tokens of `text`, in first-seen order. 1.2.3: a hash set; this scanned the output vec for
 # every token, O(tokens × distinct) per indexed note.
 fn _fte_unique_terms(text: Str): i64 {
-    var toks = _fte_tokenize(text);
+    var toks = mneme_core_text_words(text, 0);
     var seen = map_new_str();
     var out = vec_new();
     var i = 0;
@@ -73,6 +48,15 @@ fn mneme_search_engine_in_memory(): i64 {
     return e;
 }
 
+# take `id` out of a vec of ids, in place; the rest keep their order
+fn _fte_drop_id(ids, id): i64 {
+    var i = 0;
+    while (i < vec_len(ids)) {
+        if (mneme_core_uuid_eq(vec_get(ids, i), id) == 1) { vec_remove(ids, i); }
+        else { i = i + 1; }
+    }
+    return 0;
+}
 fn mneme_search_engine_remove_note(e, id): i64 {
     var docs = load64(e);
     var key = _fte_key(id);
@@ -82,28 +66,12 @@ fn mneme_search_engine_remove_note(e, id): i64 {
     var terms = _fte_unique_terms(_fte_combined_doc(doc));
     var t = 0;
     while (t < vec_len(terms)) {
-        var term = vec_get(terms, t);
-        var postings = map_get(inverted, term);
-        if (postings != 0) {
-            var kept = vec_new();
-            var p = 0;
-            while (p < vec_len(postings)) {
-                if (mneme_core_uuid_eq(vec_get(postings, p), id) == 0) { vec_push(kept, vec_get(postings, p)); }
-                p = p + 1;
-            }
-            map_set(inverted, term, kept);
-        }
+        var postings = map_get(inverted, vec_get(terms, t));
+        if (postings != 0) { _fte_drop_id(postings, id); }
         t = t + 1;
     }
     map_delete(docs, key);
-    var dids = load64(e + 16);
-    var kept2 = vec_new();
-    var i = 0;
-    while (i < vec_len(dids)) {
-        if (mneme_core_uuid_eq(vec_get(dids, i), id) == 0) { vec_push(kept2, vec_get(dids, i)); }
-        i = i + 1;
-    }
-    store64(e + 16, kept2);
+    _fte_drop_id(load64(e + 16), id);
     return 0;
 }
 # doc's combined text (from its stored fields) for re-tokenization
@@ -117,9 +85,13 @@ fn _fte_combined_doc(doc): i64 {
     return str_builder_build(sb);
 }
 
+# Index a note, replacing what the index held for its id. The index keeps its own copies of the id, the texts and
+# the terms, on the heap that no allocation scope resets, so the caller may free or reset what it passes
+# (`mneme serve` does, after every request); the tokenizing in between is the caller's scope's.
 fn mneme_search_engine_index_note(e, id, title: Str, body: Str, tags, path: Str): i64 {
     var docs = load64(e);
-    if (map_get_or(docs, _fte_key(id), 0) != 0) { mneme_search_engine_remove_note(e, id); }
+    var key = _fte_key(id);
+    if (map_get_or(docs, key, 0) != 0) { mneme_search_engine_remove_note(e, id); }
     var tj = str_builder_new();
     var ti = 0;
     while (ti < vec_len(tags)) {
@@ -128,24 +100,29 @@ fn mneme_search_engine_index_note(e, id, title: Str, body: Str, tags, path: Str)
         ti = ti + 1;
     }
     var tags_joined = str_builder_build(tj);
-    var doc = alloc(40);
-    store64(doc, id);
-    store64(doc + 8, title);
-    store64(doc + 16, body);
-    store64(doc + 24, tags_joined);
-    store64(doc + 32, path);
-    map_set(docs, _fte_key(id), doc);
-    vec_push(load64(e + 16), id);
-    var inverted = load64(e + 8);
     var terms = _fte_unique_terms(_fte_combined(title, body, tags));
+    var inverted = load64(e + 8);
+
+    var outside = alloc_push(default_alloc());
+    var own_id = alloc(16);
+    memcpy(own_id, id, 16);
+    var doc = alloc(40);
+    store64(doc, own_id);
+    store64(doc + 8, str_clone(title));
+    store64(doc + 16, str_clone(body));
+    store64(doc + 24, str_clone(tags_joined));
+    store64(doc + 32, str_clone(path));
+    map_set(docs, str_clone(key), doc);
+    vec_push(load64(e + 16), own_id);
     var t = 0;
     while (t < vec_len(terms)) {
         var term = vec_get(terms, t);
         var postings = map_get(inverted, term);
-        if (postings == 0) { postings = vec_new(); map_set(inverted, term, postings); }
-        vec_push(postings, id);
+        if (postings == 0) { postings = vec_new(); map_set(inverted, str_clone(term), postings); }
+        vec_push(postings, own_id);
         t = t + 1;
     }
+    if (outside == 0) { alloc_pop(); }
     return 0;
 }
 

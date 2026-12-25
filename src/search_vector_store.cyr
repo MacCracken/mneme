@@ -1,8 +1,9 @@
 # mneme-search — vector store (ported from rust-old/crates/mneme-search/src/vector_store.rs)
 # usearch has no Cyrius analog → BRUTE-FORCE COSINE store (faithful; tests are tiny).
-# Embeddings are vecs of f64 IEEE-754 bit patterns (Cyrius has no f32/f64 type).
-# SemanticResult defined here (semantic module, not yet ported, will reconcile).
+# Embeddings are vecs of f64 IEEE-754 bit patterns, eight bytes a number where Rust keeps an f32.
+# SemanticResult is defined here.
 # Requires core_uuid + math (f64) + io/fs/syscalls (persist).
+include "src/core_sort.cyr"
 
 fn _vs_cstr(s: Str): i64 {
     var n = str_len(s);
@@ -59,7 +60,7 @@ fn _vs_mkdir_p(dir: Str): i64 {
     var d = str_data(dir);
     var i = 1;
     while (i <= n) {
-        if (i == n || load8(d + i) == 47) { sys_mkdir(_vs_cstr(str_substr(dir, 0, i)), 493); }
+        if (i == n || load8(d + i) == 47) { xmkdir(_vs_cstr(str_substr(dir, 0, i)), 493); }
         i = i + 1;
     }
     return 0;
@@ -135,40 +136,26 @@ fn mneme_search_vstore_search(s, query, limit): i64 {
     var es = load64(s + 8);
     var out = vec_new();
     if (vec_len(es) == 0) { return out; }
-    # score each entry
-    var scored = vec_new();
+    # score each entry: [entry@0, score@8] records in one block, sorted with an equal block for scratch
+    var n = vec_len(es);
+    var scored = alloc(n * 16);
     var i = 0;
-    while (i < vec_len(es)) {
+    while (i < n) {
         var e = vec_get(es, i);
-        var pair = alloc(16);
-        store64(pair, e);
-        store64(pair + 8, _vs_cosine(query, load64(e + 24)));
-        vec_push(scored, pair);
+        store64(scored + i * 16, e);
+        store64(scored + i * 16 + 8, _vs_cosine(query, load64(e + 24)));
         i = i + 1;
     }
-    # sort by score desc (bubble; f64 compare)
-    var m = vec_len(scored);
-    var a = 0;
-    while (a < m) {
-        var b = 0;
-        while (b + 1 + a < m) {
-            if (f64_ge(load64(vec_get(scored, b) + 8), load64(vec_get(scored, b + 1) + 8)) == 0) {
-                var tmp = vec_get(scored, b);
-                vec_set(scored, b, vec_get(scored, b + 1));
-                vec_set(scored, b + 1, tmp);
-            }
-            b = b + 1;
-        }
-        a = a + 1;
-    }
+    sort_stable_sized(scored, n, 16, alloc(n * 16), &_csort_f64_desc, 8);
     var k = 0;
-    while (k < vec_len(scored) && k < limit) {
-        var e2 = load64(vec_get(scored, k));
+    while (k < n && k < limit) {
+        var rec = scored + k * 16;
+        var e2 = load64(rec);
         var r = alloc(32);
         store64(r, load64(e2));            # note_id
         store64(r + 8, load64(e2 + 8));    # title
         store64(r + 16, load64(e2 + 16));  # content (snippet)
-        store64(r + 24, load64(vec_get(scored, k) + 8));  # score
+        store64(r + 24, load64(rec + 8));  # score
         vec_push(out, r);
         k = k + 1;
     }

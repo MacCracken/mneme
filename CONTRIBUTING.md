@@ -2,53 +2,41 @@
 
 ## Getting Started
 
-1. Clone the repo and install Rust 1.85+
-2. Run `make build` to verify the build
-3. Run `make check` to run the full quality suite
+1. Install [Cyrius](https://github.com/MacCracken/cyrius), the version named in `cyrius.cyml`.
+2. `cyrius deps`, then `cyrius build src/main.cyr build/mneme`.
+3. `cyrius test` runs every suite in `tests/`.
 
 ## Architecture Rules
 
-- **`mneme-core` must have zero I/O** — no tokio, no filesystem, no network calls. Pure types and logic only.
-- **Search stays in `mneme-search`** — Tantivy indexes, vector queries, and ranking logic are isolated.
-- **AI inference stays in `mneme-ai`** — model calls, RAG pipelines, and embedding generation are isolated.
-- **`mneme-store` owns persistence** — SQLite access, file I/O, and migration logic live here only.
-- All API handlers are thin wrappers — business logic lives in core.
+- **The `core_*` modules have no I/O**: no files, no network. Types and logic only.
+- **`store_*` owns persistence**: the patra database and the note files.
+- **`search_*` owns the indexes, queries and ranking.**
+- **`ai_*` owns extraction, summaries and everything that asks a model.** Network calls go through `net_http`.
+- The HTTP routes and the MCP tools are thin: the logic is in the modules above.
+- **`rust-old/` is the reference.** Behaviour that leaves it needs an ADR in `docs/adr/`. Do not change `rust-old/`.
+- **`lib/` is vendored.** Do not edit it; `cyrius deps` writes it.
 
-## Code Quality
+## Before Submitting
 
-Before submitting:
-
-```bash
-make check    # fmt + clippy + tests
+```sh
+cyrius build src/main.cyr build/mneme
+cyrius test
+scripts/pdfcheck.sh        # when the PDF export changed; it needs bayan checked out next to mneme
 ```
 
-- `cargo fmt --all` — consistent formatting
-- `cargo clippy -- -D warnings` — warnings are errors
-- `cargo test --workspace` — all tests pass
-- Target 65%+ test coverage
+- A change of behaviour comes with a test that fails without it.
+- Take at least one expected value from outside mneme: the Rust version, a specification, another program.
+- Add an entry to `CHANGELOG.md`.
 
 ## Commit Messages
 
-Use concise, descriptive commit messages:
-- `add: semantic search pipeline` (new feature)
-- `fix: backlink resolution for renamed notes` (bug fix)
-- `refactor: extract knowledge graph module` (restructure)
-
-## Crate Guidelines
-
-| Crate | Can depend on | Cannot depend on |
-|-------|--------------|-----------------|
-| `mneme-core` | std only | anything with I/O |
-| `mneme-store` | `mneme-core` | `mneme-ai`, `mneme-ui` |
-| `mneme-search` | `mneme-core`, `mneme-store` | `mneme-ui`, `mneme-mcp` |
-| `mneme-ai` | `mneme-core`, `mneme-search` | `mneme-ui`, `mneme-mcp` |
-| `mneme-api` | `mneme-core`, `mneme-store`, `mneme-search`, `mneme-ai` | `mneme-ui` |
-| `mneme-ui` | all internal crates | — |
-| `mneme-mcp` | all internal crates | — |
+Short and descriptive, with the kind of change first: `fix: backlinks of a renamed note`.
 
 ## Git Workflow
 
-- Branch from `main`
-- Branch names: `feature/*`, `bugfix/*`, `docs/*`, `refactor/*`
-- Conventional commits: `feat(core): add note linking`
-- PR into `main`, squash merge
+- Branch from `main`: `feature/*`, `bugfix/*`, `docs/*`, `refactor/*`.
+- Open a pull request into `main`.
+
+## License
+
+Mneme is AGPL-3.0-only: version 3 of the License only. A contribution is made under the same license.

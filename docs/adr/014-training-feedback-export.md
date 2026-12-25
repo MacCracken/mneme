@@ -3,6 +3,9 @@
 **Status:** Accepted
 **Date:** 2026-03-15
 
+**Note (2026-12-24):** the Cyrius version has the records and the log (`mneme_ai_training_log_open` takes its path), and
+nothing opens one: no vault holds a `training.jsonl`.
+
 ## Context
 
 Mneme captures user signals that are valuable for fine-tuning domain-specific models:

@@ -3,6 +3,15 @@
 **Status**: Accepted
 **Date**: 2026-11-12
 
+**Note (2026-12-24, mneme 1.4.0):** bayan has closed the three gaps named below, and mneme uses each of them.
+- **Gap 1:** bayan writes nothing for a document that refused any part of a note, so mneme's own check of the error
+  count is gone. A refused export still fails.
+- **Gap 2:** the wrap is `bayan_pdf_wrap_fit`, which breaks a word wider than the column.
+- **Gap 3:** a caller can give a TrueType font for the characters the standard fonts lack
+  (`mneme_io_pdf_options_with_font`). Without one they are still exported as `?` and counted.
+- **`pdfcheck.py --text`** shows those WinAnsi characters since bayan 1.11.2, and the issue named at the end of the
+  consequences is closed: it is in bayan's `docs/development/issues/archived/`.
+
 ## Context
 
 `src/io_export_pdf.cyr` hand-rolled its PDF from 1.0.0 to 1.2.3, because no Cyrius PDF library existed. bayan's PDF
@@ -77,7 +86,8 @@ Within that:
   - `mneme_io_wrap_text` (character count) stays for rust-old's `word_wrap` test, but the renderer no longer uses
     it.
   - bayan's `scripts/pdfcheck.py --text` decodes content as Latin-1, so it shows WinAnsi's 0x80–0x9F characters
-    (`—`, `“”`, `€`) as blanks. The bytes are correct CP1252, and bayan's own reader extracts them.
+    (`—`, `“”`, `€`) as blanks. The bytes are correct CP1252, and bayan's own reader extracts them. Filed with bayan:
+    `docs/development/issues/2026-11-12-pdfcheck-text-decodes-winansi-as-latin1.md`.
 
 ## Alternatives considered
 

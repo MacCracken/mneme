@@ -1,42 +1,72 @@
 # mneme-core — configuration types (ported from rust-old/crates/mneme-core/src/config.rs)
 # Zero-I/O. mneme.toml config with TOML serialize/parse roundtrip (via bayan).
-# Requires (test wires them): lib/bayan.cyr (+ tagged/fnptr prereqs), core_uuid.
-# f64 fields are IEEE-754 bit patterns; _cfg_f64_str formats terminating decimals.
+# Requires (test wires them): lib/bayan.cyr (+ tagged/fnptr prereqs), core_uuid; the leaf float_text.
+# f64 fields are IEEE-754 bit patterns.
 
 # --- helpers ---
 
-# format a non-negative f64 as a decimal string (e.g. 1.5 -> "1.5", 1.0 -> "1.0").
-# Uses only f64_from/add/mul/le/ge (no f64_sub / f64->int builtins exist).
+# an f64 as TOML text: the fewest digits that read back as the same value (1.5, 0.7, 1.0, 1e300), and TOML's own
+# spellings `nan` and `inf`. 1.4.0: the loop that was here wrote every negative value as 0.0, stopped after ten
+# decimals, and counted up to a large value one by one.
 fn _cfg_f64_str(x): i64 {
+    if (f64_is_nan(x) == 1) { return str_from("nan"); }
     var sb = str_builder_new();
-    var neg1 = f64_from(0 - 1);
-    var ten = f64_from(10);
-    var tiny = f64_parse("0.0000001");
-    var ip = 0;
-    while (f64_le(f64_from(ip + 1), x) == 1) { ip = ip + 1; }
-    str_builder_add_int(sb, ip);
-    str_builder_putc(sb, 46);   # '.'
-    var frac = f64_add(x, f64_mul(f64_from(ip), neg1));   # x - ip
-    var count = 0;
-    while (count < 10 && f64_ge(frac, tiny) == 1) {
-        frac = f64_mul(frac, ten);
-        var dd = 0;
-        while (f64_le(f64_from(dd + 1), frac) == 1) { dd = dd + 1; }
-        str_builder_putc(sb, 48 + dd);
-        frac = f64_add(frac, f64_mul(f64_from(dd), neg1));   # frac - dd
-        count = count + 1;
-    }
-    if (count == 0) { str_builder_putc(sb, 48); }   # "1." -> "1.0"
+    fmt_float_debug(sb, x);
     return str_builder_build(sb);
 }
 
-# null-terminated cstr copy of a Str (for f64_parse, which wants a cstr)
-fn _cfg_cstr(s: Str): i64 {
+# a TOML number's text without its digit separators (`1_000`), NUL-terminated for f64_parse_ok
+fn _cfg_number_text(s: Str): i64 {
     var n = str_len(s);
+    var d = str_data(s);
     var buf = alloc(n + 1);
-    memcpy(buf, str_data(s), n);
-    store8(buf + n, 0);
+    var w = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var c = load8(d + i);
+        if (c != 95) { store8(buf + w, c); w = w + 1; }
+    }
+    store8(buf + w, 0);
     return buf;
+}
+# the f64 `key` holds, or `fallback` when it is absent or holds no number
+fn _cfg_get_f64(pairs, key, fallback): i64 {
+    var s = bayan_toml_get_by_cstr(pairs, key);
+    if (s == 0) { return fallback; }
+    var v[8];
+    store64(&v, fallback);
+    f64_parse_ok(_cfg_number_text(s), &v);
+    return load64(&v);
+}
+# the whole number >= 0 `key` holds, or `fallback` when it is absent or holds none (18 digits at most, which an
+# i64 always holds)
+fn _cfg_get_uint(pairs, key, fallback): i64 {
+    var s = bayan_toml_get_by_cstr(pairs, key);
+    if (s == 0) { return fallback; }
+    var t = _cfg_number_text(s);
+    if (load8(t) == 43) { t = t + 1; }
+    var n = strlen(t);
+    if (n == 0 || n > 18) { return fallback; }
+    var v = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var c = load8(t + i);
+        if (c < 48 || c > 57) { return fallback; }
+        v = v * 10 + (c - 48);
+    }
+    return v;
+}
+# the bool `key` holds, or `fallback` when it is absent or is neither `true` nor `false`
+fn _cfg_get_bool(pairs, key, fallback): i64 {
+    var s = bayan_toml_get_by_cstr(pairs, key);
+    if (s == 0) { return fallback; }
+    if (str_eq_cstr(s, "true") == 1) { return 1; }
+    if (str_eq_cstr(s, "false") == 1) { return 0; }
+    return fallback;
+}
+# the pairs of the table [name], empty when there is none
+fn _cfg_table_pairs(sections, name): i64 {
+    var found = bayan_toml_get_sections_by_cstr(sections, name);
+    if (vec_len(found) == 0) { return vec_new(); }
+    return bayan_toml_section_pairs(vec_get(found, 0));
 }
 
 # top-level pairs (section named "") from a bayan-parsed section vec
@@ -86,7 +116,6 @@ fn _cfg_hex_digit(v): i64 {
     if (v < 10) { return 48 + v; }
     return 55 + v;                      # 10 -> 'A'
 }
-# Append `cp` to `sb` as UTF-8 (BMP; 1-3 bytes).
 # Write `s` into `sb` as a TOML basic-string BODY (no surrounding quotes).
 # load8 is zero-extended, so a UTF-8 lead/continuation byte (128-255) never
 # trips the `c < 32` control-character arm and passes through untouched.
@@ -139,9 +168,7 @@ fn mneme_core_vault_entry_from_toml(toml_str: Str): i64 {
     var name = bayan_toml_get_by_cstr(pairs, "name");
     var path = bayan_toml_get_by_cstr(pairs, "path");
     var desc = bayan_toml_get_by_cstr(pairs, "description");   # 0 if absent
-    var wstr = bayan_toml_get_by_cstr(pairs, "search_weight");
-    var w = f64_parse("1.0");
-    if (wstr != 0) { w = f64_parse(_cfg_cstr(wstr)); }
+    var w = _cfg_get_f64(pairs, "search_weight", f64_parse("1.0"));
     return mneme_core_vault_entry_new(name, path, desc, w);
 }
 
@@ -156,6 +183,10 @@ fn mneme_core_embedding_default(): i64 {
     return s;
 }
 fn mneme_core_embedding_backend(s): i64 { return load64(s); }
+fn mneme_core_embedding_remote_url(s): i64 { return load64(s + 8); }
+fn mneme_core_embedding_model(s): i64 { return load64(s + 16); }
+fn mneme_core_embedding_api_key(s): i64 { return load64(s + 24); }
+fn mneme_core_embedding_dimensions(s): i64 { return load64(s + 32); }
 
 # --- ContextRetrievalConfig (24 bytes): [enabled@0, query_weight@8 (f64), buffer_capacity@16] ---
 fn mneme_core_context_retrieval_default(): i64 {
@@ -196,17 +227,24 @@ fn mneme_core_config_default(): i64 {
     return c;
 }
 fn mneme_core_config_default_vault(c): i64 { return load64(c); }
+fn mneme_core_config_registry_path(c): i64 { return load64(c + 8); }
 fn mneme_core_config_vaults(c): i64 { return load64(c + 16); }
 fn mneme_core_config_context_retrieval(c): i64 { return load64(c + 24); }
 fn mneme_core_config_embedding(c): i64 { return load64(c + 32); }
 
+# `key = "value"` and a newline, or nothing when the value is 0 (None)
+fn _cfg_add_opt(sb, key, value): i64 {
+    if (value == 0) { return 0; }
+    str_builder_add_cstr(sb, key);
+    str_builder_add_cstr(sb, " = \"");
+    _cfg_toml_esc(sb, value);
+    str_builder_add_cstr(sb, "\"\n");
+    return 0;
+}
 fn mneme_core_config_to_toml(c): i64 {
     var sb = str_builder_new();
-    if (mneme_core_config_default_vault(c) != 0) {
-        str_builder_add_cstr(sb, "default_vault = \"");
-        _cfg_toml_esc(sb, mneme_core_config_default_vault(c));
-        str_builder_add_cstr(sb, "\"\n");
-    }
+    _cfg_add_opt(sb, "default_vault", mneme_core_config_default_vault(c));
+    _cfg_add_opt(sb, "registry_path", mneme_core_config_registry_path(c));
     var vaults = mneme_core_config_vaults(c);
     var i = 0;
     while (i < vec_len(vaults)) {
@@ -222,9 +260,17 @@ fn mneme_core_config_to_toml(c): i64 {
     str_builder_add(sb, _cfg_f64_str(mneme_core_context_query_weight(cr)));
     str_builder_add_cstr(sb, "\nbuffer_capacity = ");
     str_builder_add_int(sb, mneme_core_context_buffer_capacity(cr));
-    str_builder_add_cstr(sb, "\n\n[embedding]\nbackend = \"");
-    _cfg_toml_esc(sb, mneme_core_embedding_backend(mneme_core_config_embedding(c)));
-    str_builder_add_cstr(sb, "\"\n");
+    str_builder_add_cstr(sb, "\n\n[embedding]\n");
+    var emb = mneme_core_config_embedding(c);
+    _cfg_add_opt(sb, "backend", mneme_core_embedding_backend(emb));
+    _cfg_add_opt(sb, "remote_url", mneme_core_embedding_remote_url(emb));
+    _cfg_add_opt(sb, "model", mneme_core_embedding_model(emb));
+    _cfg_add_opt(sb, "api_key", mneme_core_embedding_api_key(emb));
+    if (mneme_core_embedding_dimensions(emb) >= 0) {
+        str_builder_add_cstr(sb, "dimensions = ");
+        str_builder_add_int(sb, mneme_core_embedding_dimensions(emb));
+        str_builder_putc(sb, 10);
+    }
     return str_builder_build(sb);
 }
 
@@ -233,28 +279,34 @@ fn mneme_core_config_from_toml(toml_str: Str): i64 {
     var c = alloc(40);
     var top = _cfg_top_pairs(sections);
     store64(c, bayan_toml_get_by_cstr(top, "default_vault"));   # Str or 0
-    store64(c + 8, 0);
+    store64(c + 8, bayan_toml_get_by_cstr(top, "registry_path"));   # Str or 0
     # vaults = each [[vaults]] section
     var vaults = vec_new();
     var vsecs = bayan_toml_get_sections_by_cstr(sections, "vaults");
     var i = 0;
     while (i < vec_len(vsecs)) {
         var pairs = bayan_toml_section_pairs(vec_get(vsecs, i));
-        var wstr = bayan_toml_get_by_cstr(pairs, "search_weight");
-        var w = f64_parse("1.0");
-        if (wstr != 0) { w = f64_parse(_cfg_cstr(wstr)); }
+        var w = _cfg_get_f64(pairs, "search_weight", f64_parse("1.0"));
         vec_push(vaults, mneme_core_vault_entry_new(bayan_toml_get_by_cstr(pairs, "name"), bayan_toml_get_by_cstr(pairs, "path"), bayan_toml_get_by_cstr(pairs, "description"), w));
         i = i + 1;
     }
     store64(c + 16, vaults);
-    store64(c + 24, mneme_core_context_retrieval_default());
-    # embedding backend
+    # 1.4.0: [context_retrieval], registry_path and the [embedding] keys below `backend` were read as their defaults,
+    # whatever the file said. A value of another kind (`enabled = 3`), which Rust refuses the file for, is the default.
+    var cr = mneme_core_context_retrieval_default();
+    var crp = _cfg_table_pairs(sections, "context_retrieval");
+    store64(cr, _cfg_get_bool(crp, "enabled", load64(cr)));
+    store64(cr + 8, _cfg_get_f64(crp, "query_weight", load64(cr + 8)));
+    store64(cr + 16, _cfg_get_uint(crp, "buffer_capacity", load64(cr + 16)));
+    store64(c + 24, cr);
     var emb = mneme_core_embedding_default();
-    var esecs = bayan_toml_get_sections_by_cstr(sections, "embedding");
-    if (vec_len(esecs) > 0) {
-        var bk = bayan_toml_get_by_cstr(bayan_toml_section_pairs(vec_get(esecs, 0)), "backend");
-        if (bk != 0) { store64(emb, bk); }
-    }
+    var ep = _cfg_table_pairs(sections, "embedding");
+    var backend = bayan_toml_get_by_cstr(ep, "backend");
+    if (backend != 0) { store64(emb, backend); }
+    store64(emb + 8, bayan_toml_get_by_cstr(ep, "remote_url"));
+    store64(emb + 16, bayan_toml_get_by_cstr(ep, "model"));
+    store64(emb + 24, bayan_toml_get_by_cstr(ep, "api_key"));
+    store64(emb + 32, _cfg_get_uint(ep, "dimensions", load64(emb + 32)));
     store64(c + 32, emb);
     return c;
 }

@@ -65,6 +65,7 @@ fn main() {
     var ann = mneme_ai_image_annotation_to_json(mneme_ai_image_annotation_new(str_from("test.png"), mneme_core_uuid_v4(), str_from("Diagram"), mneme_ai_annotation_region_new(f64_from(10), f64_from(20), f64_from(100), f64_from(50))));
     assert_eq(_has(ann, "Diagram"), 1, "annotation label");
     assert_eq(_has(ann, "100"), 1, "annotation width 100");
+    assert_eq(_has(ann, "\"region\":{\"x\":10.0,\"y\":20.0,\"width\":100.0,\"height\":50.0}"), 1, "annotation region, as serde_json writes it");
 
     # show_notes_serialization
     var ts = vec_new();
@@ -82,4 +83,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

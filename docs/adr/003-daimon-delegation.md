@@ -3,6 +3,10 @@
 ## Status
 Accepted
 
+**Note (2026-12-24):** of the routes below, daimon 2.5.6 serves `/v1/rag/*` and neither `/v1/vectors/*` nor
+`/v1/knowledge/*`. Embeddings come from `/v1/embeddings`, which hoosh serves. Nothing in the program calls daimon's
+`/v1/rag` yet.
+
 ## Context
 
 Mneme needs AI capabilities: semantic search, summarization, RAG, concept extraction. We can either:

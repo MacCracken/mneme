@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pdfcheck.sh — validate mneme's hand-rolled PDF writer against bayan's strict
+# pdfcheck.sh — validate the PDFs mneme exports against bayan's strict
 # structural validator.
 #
 # Why this exists: tests/io_export_pdf.tcyr can assert on bytes it finds in the
@@ -7,8 +7,8 @@
 # claims to. Real viewers (poppler/mupdf) hide that class of bug by rebuilding
 # the table from a scan for "N 0 obj", so a broken PDF still opens fine. bayan's
 # pdfcheck.py is deliberately NOT lenient — it checks every offset, /Length and
-# /Size against the actual bytes. Reused rather than vendored so the two ports
-# stay gated by one oracle (see bayan's bayan_pdf_* work).
+# /Size against the actual bytes. The writer is bayan's too (bayan_pdf_*, ADR 017);
+# the validator is a separate program that shares no code with it.
 #
 # Usage:
 #   scripts/pdfcheck.sh            # validate; warn-and-skip if bayan is absent

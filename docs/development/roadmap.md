@@ -15,7 +15,7 @@ is checked against `rust-old/` and leaves its behaviour only with an ADR. Moving
 
 ## Start here
 
-### 1. Make semantic search work, end to end
+### Make semantic search work, end to end
 
 mneme has the parts of search by meaning, and none of it runs. A search answers from full text only, always.
 
@@ -37,10 +37,10 @@ What to build, in this order:
 1. **Index and search one note.** Fill in `mneme_search_semantic_engine_index_note` and
    `mneme_search_semantic_engine_search` on `mneme_search_remote_embed` and the vector store. Test them with the hook
    replaced by a fixed function, so that no server and no settings are needed. This is the first step.
-2. **A way to say which server.** `mneme_core_config_from_toml` reads only `[embedding] backend` and drops the URL,
-   model, key and dimensions, and nothing in `src/` calls it; the programs read environment variables. Either finish
-   "Config round-trip" below first, or add variables beside `MNEME_DAIMON_URL`. Require a model name: an unset one is
-   sent as `default`, which hoosh answers with 404.
+2. **A way to say which server.** `mneme_core_config_from_toml` reads the whole of `[embedding]` since 1.4.0 (URL,
+   model, key, dimensions), and nothing in `src/` calls it; the program reads environment variables. Either load the
+   file at start, or add variables beside `MNEME_DAIMON_URL`. Require a model name: an unset one is sent as `default`,
+   which hoosh answers with 404.
 3. **Take the vector length from the backend** (`mneme_search_remote_backend_dimension`). The engine hard-codes 384 in
    two places. Keep the model's name and length beside the stored vectors, refuse to mix two models, and re-index when
    they change.
@@ -64,14 +64,6 @@ It needs any server with `/v1/embeddings`; hoosh in front of Ollama works today.
 choice: Elastic measured +18 % over BM25 alone across the BEIR sets, and says weights need about 40 labelled questions
 to tune ([source](https://www.elastic.co/search-labs/blog/improving-information-retrieval-elastic-stack-hybrid)).
 
-### 2. HTML export through bayan (1.3.1)
-
-bayan ships `bayan_markdown_parse` (to an AST) and `bayan_markdown_to_html` since 1.11.1. Use them in place of the
-hand-rolled subset in `mneme_io_markdown_to_html` (`io_export_html`). Nothing holds this up. First step: run both over
-the export tests' notes and list what differs. Done when the hand-rolled converter is gone, every difference is
-either Rust's behaviour or recorded in an ADR, and the escaping checks in `tests/io_export_html.tcyr` still pass: a
-script stays text and a `javascript:` link is dropped. bayan's converter does both.
-
 ## After that
 
 ### Rank full text by BM25
@@ -93,9 +85,9 @@ length. It finds about as much as a small sentence model does, and needs no serv
 
 ### Search vectors exactly, in bytes, instead of an approximate index
 
-`mneme_search_vstore_search` scores every note and then bubble-sorts all of the scores: about 50 million comparisons
-at 10,000 notes. Vectors are lists of f64 on the heap, saved as decimal text. The plan was an HNSW-style index. Exact
-search over bytes is simpler and fast enough:
+`mneme_search_vstore_search` scores every note, sorts all of the scores (a merge sort since 1.4.0) and keeps the best
+few. Vectors are lists of f64 on the heap, saved as decimal text. The plan was an HNSW-style index. Exact search over
+bytes is simpler and fast enough:
 
 | vectors of 384 numbers | bytes with `iv_dp8`, best 10 kept | f64 cosine |
 |---|---|---|
@@ -106,18 +98,18 @@ search over bytes is simpler and fast enough:
 
 Measured twice on 2026-12-22, Ryzen 7 5800H, one thread, on a busy machine.
 
-- First step, no format change: keep the best k while scanning, and delete the bubble sort.
+- First step, no format change: keep the best k while scanning, in place of sorting every score.
 - Then one flat block of bytes. `iv_dp8` multiplies unsigned bytes by signed ones, so store value + 128, keep the
   question signed, and subtract 128 times the question's sum. Save it as a binary file whose header names the model
   and the vector length.
 - **Choose the scale with care.** Normalising and multiplying by 127 loses results: recall at 10 against f64 was
   0.92 to 0.97. A fixed range of ±0.3 gave 0.97 to 0.99, and a scale kept per vector 0.99. Those were made-up vectors;
   check on real ones.
-- `iv_dp8(a, b, n)` is a compiler builtin, with no module to add. It needs cyrius 6.7.19 or later (mneme is on
-  6.7.18): before that it could give a wrong sum on x86. It also needs SSE4.1 there, and the library has no public test
-  for it: read CPUID once at start (leaf 1, ECX bit 19), as `lib/cpuid.cyr` does for its own bits, and keep a plain
-  loop for a processor without it.
-- Deleting the bubble sort can be done today. The rest needs semantic search first, to have real vectors to check on.
+- `iv_dp8(a, b, n)` is a compiler builtin, with no module to add, and gives the exact sum in the cyrius mneme is
+  pinned to (before 6.7.19 it could be wrong on x86). It needs SSE4.1 there, and the library has no public test for
+  it: read CPUID once at start (leaf 1, ECX bit 19), as `lib/cpuid.cyr` does for its own bits, and keep a plain loop
+  for a processor without it.
+- It needs semantic search first, to have real vectors to check on.
 - Done when a bench row of 100,000 × 384 is under 10 ms and recall at 10 against f64 is at least 0.98 on real
   embeddings.
 - Why not HNSW: a published comparison finds no compelling advantage below a million vectors, and at most 0.009
@@ -125,41 +117,26 @@ Measured twice on 2026-12-22, Ryzen 7 5800H, one thread, on a busy machine.
 
 ### Use the three daimon functions, or delete them
 
-`mneme_ai_daimon_health` asks for `/health` and daimon serves `/v1/health`, so it always says no. Nothing calls it,
-nor `mneme_ai_daimon_rag_query` and `mneme_ai_daimon_rag_ingest`; and daimon's `/v1/rag` is itself up for a decision
-(its roadmap). One decision for all three. Done when each is either called and tested against daimon's real path, or
-gone.
+Nothing calls `mneme_ai_daimon_health` (which asks for daimon's real path, `/v1/health`, since 1.4.0), nor
+`mneme_ai_daimon_rag_query` and `mneme_ai_daimon_rag_ingest`; and daimon's `/v1/rag` is itself up for a decision (its
+roadmap). One decision for all three. Done when each is either called and tested against daimon, or gone.
 
-### MCP tools that say what they take
+### Remaining parity polish and robustness
 
-`ToolSchema` in `src/mcp_protocol.cyr` carries a type and the names of the required arguments. A model calling
-`mneme_create_note` is not told that `tags` exists, or that anything is a string or a list. Add a type per argument,
-and the optional ones. Done when `tools/list` shows `tags` as an optional list of strings, and a test compares every
-tool's schema with the arguments its handler reads.
-
-### 1.4.x — remaining parity polish and robustness
-
-- **RFC 3339 datetime parsing.** Formatting is real since 1.2.3: clips use chrono's `epoch_to_date`. Parsing still
-  only takes a date prefix (`store_db`'s parse_datetime). chrono has no parser, so this either lands in chrono first
-  or is hand-rolled here. Timestamps stay stored as INT nanoseconds.
 - **`GraphLayout::from_subgraph`** — the f64 force-directed spring layout (`core_graph`; no Rust test).
-- **Non-ASCII text** (2026-11-12 audit).
-  - Slugs (`store_files`, `io_wikilink`, `io_notion`, `io_export_pdf`) map every byte ≥ 0x80 to `-`. An all-CJK
-    title becomes `.md`, and "Café" and "Cafè" collide.
-  - The full-text tokenizer splits on those bytes, so CJK notes are unsearchable.
-  - Obsidian tag trimming drops them.
-
-  Rust uses `char::is_alphanumeric`. `lib/unicode/categories` has been vendored via bayan since 1.2.1.
+- **Chinese and Japanese words.** Text in any script is indexed since 1.4.0, by its words: runs of letters and
+  numbers, as in Rust. Chinese and Japanese are written without spaces, so a whole phrase is one word, and only the
+  whole phrase finds it. Indexing pairs of characters for those scripts would be a divergence and needs an ADR.
+- **Three files nothing opens.** The code for `mneme.toml`, the retrieval optimizer's state (`.mneme/optimizer.json` in
+  Rust) and the training log (`.mneme/training.jsonl`) is ported and tested, and no program calls it. So there is one
+  vault, named by `MNEME_VAULT`; feedback on searches is forgotten at exit; and nothing is logged. Whatever opens
+  `mneme.toml` (see "Make semantic search work", step 2) can open its `[[vaults]]` with it.
+- **Trust.** In Rust the HTTP search multiplied a score by the note's trust. Here only the terminal shows it, and every
+  note the program makes is `manual`.
 - **Titles over 255 bytes.** patra STR columns hold 255 bytes, and since 1.2.3 a longer title fails the create
   instead of silently losing the row. Supporting them needs TEXT columns, which patra cannot compare in WHERE or
   ORDER BY, so lookups move off those columns.
-- **`mneme serve` robustness.**
-  - Memory grows with every request: the bump allocator never frees, and bayan's JSON tree is the largest share.
-    This needs a per-request arena plus deep copies of whatever a tool stores.
-  - A shared-secret header is needed for a server bound beyond loopback (`MNEME_BIND`); daimon has to send it.
-- **Config round-trip.** `core_config`'s `from_toml` drops `[context_retrieval]` and the remote-embedding keys that
-  Rust's serde keeps, and `_cfg_f64_str` mishandles negative and very large values. Nothing in `src/` calls these
-  yet. Semantic search needs the embedding keys, so it may pull this item forward.
+- **A shared secret for `mneme serve`** when it is bound beyond loopback (`MNEME_BIND`): a header daimon has to send.
 - **TUI input.** There is no raw mode (termios), and a read returning several bytes decodes only the first key.
 - **Identity by value.** `store_versioning` keys history by the uuid handle's address, and `search_context_buffer`
   compares handles. Neither is wired yet; the context-buffer test uses integer stand-in ids.
@@ -167,7 +144,7 @@ tool's schema with the arguments its handler reads.
   divergence and needs an ADR.
 - **Temporal API.** It returns only `total_notes`, where Rust serializes the whole `TemporalReport`.
 
-### 1.5.x — performance
+### Performance
 
 These come from the ranked targets in [`../benchmarks-rust-vs-cyrius.md`](../benchmarks-rust-vs-cyrius.md). The port
 is correct, not yet fast, by design. The vector scan and BM25, its first and third, are written out above.
@@ -176,18 +153,12 @@ is correct, not yet fast, by design. The vector scan and BM25, its first and thi
 - **Value packing** — small structs off the heap, and f32 lanes where precision allows.
 - **Quadratic AI passes** (2026-11-12 audit):
   - `ai_consolidation` is O(n²·U²) over linear-scan sets, about 4.5·10¹⁰ comparisons for 1k notes × 300 tokens;
-  - `ai_concepts`' frequency dedup scans linearly;
-  - about ten copy-pasted bubble sorts remain.
+  - `ai_concepts`' frequency dedup scans linearly.
 
-  Fix with sorted merges, `map_str` sets and one stable merge sort.
+  Fix with sorted merges and `map_str` sets.
 
 ## Waiting
 
-- **bayan's PDF gaps** (bayan issue `2026-11-05-pdf-writer-gaps-for-a-qa-report`; mneme takes each up when bayan
-  closes it):
-  - adopt a wrap that breaks a word wider than the column (gap 2: a long URL still runs off the page);
-  - adopt embedded TrueType fonts (gap 3), so text outside WinAnsi stops being exported as `?`;
-  - drop mneme's own refused-run check once bayan's write refuses an errored document itself (gap 1).
 - **Clusters.** `mneme_ai_cluster_notes` (`src/ai_clustering.cyr`) has no caller outside its test, and the TUI prints
   "0 cluster(s) found". It waits for stored embeddings, that is, for semantic search. Using amuzesh's k-means in place
   of ours waits for amuzesh to offer a fit from given starting centers, and for a decision that replaces ADR 012,
@@ -210,8 +181,8 @@ is correct, not yet fast, by design. The vector scan and BM25, its first and thi
   - *Qwen3-Embedding-0.6B* (Apache-2.0, 32 to 1,024 numbers per vector): reads left to right as rupantara does now,
     but 28 layers in f64 are too slow to index a vault.
 
-  Done when this item names one model and its licence, and says who runs it. Remote embeddings cover the path until
-  then.
+  Done when this item names one model and its licence, and says who runs it. Until then an embedding has to come from
+  a server, and no search asks for one yet (see "Make semantic search work").
 - **Native GUI on `dhancha`.** The TUI stays the shipping UI until then.
 
 ## Looked at and not worth it
@@ -223,15 +194,8 @@ is correct, not yet fast, by design. The vector scan and BM25, its first and thi
 
 ## Small corrections to make
 
-- `README.md` says mneme is built in Rust on Tantivy, SQLite and iced and lists daimon's `/v1/knowledge/*`. It is
-  Cyrius, with its own index, patra and a TUI, and daimon serves no such route.
-- ADRs 001, 003, 011 and 012 name `/v1/vectors/*`, `/v1/knowledge/merge` and `/v1/knowledge/cluster-label`. Add a
-  status note: daimon does not serve them; embeddings come from `/v1/embeddings`, which hoosh serves. ADRs 007 and 013
-  describe the local ONNX embedder as working; it never has in the Cyrius version.
-- `docs/benchmarks.md` and `docs/benchmarks-rust-vs-cyrius.md` give 279 µs for the 200-note search and 522 ns for a
-  UUID (cyrius 6.4.42). 1.2.3 measured about 103 µs and 133 ns. The row is called BM25 and is not, until that item
-  ships.
-- `CLAUDE.md` still has "0 lines preserved" and a `TODO` for its goal, and says GPL-3.0-only where `LICENSE`,
-  `README.md` and `cyrius.cyml` say AGPL-3.0. The licence is the maintainer's to state.
-- `docs/development/issues/2026-07-13-mcp-tools-advertise-empty-inputschema.md` is resolved. Archive it; what it left
-  open is "MCP tools that say what they take" above.
+- `deploy/` and `docker/` still package the Rust program: three binaries (`mneme-api`, `mneme-mcp`, `mneme-ui`), the
+  HTTP API on port 3838 and `cargo build`. The Cyrius version is one binary, and what it serves is MCP on 8100. How
+  it is packaged is the maintainer's to say.
+- `docs/guides/user-guide.md` describes the HTTP API throughout. It opens with a note that no program serves it yet;
+  rewrite it around the terminal interface and `mneme serve` when semantic search lands.

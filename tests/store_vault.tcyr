@@ -43,6 +43,24 @@ fn _has(v, cstr): i64 {
     while (i < vec_len(v)) { if (str_eq_cstr(vec_get(v, i), cstr) == 1) { return 1; } i = i + 1; }
     return 0;
 }
+# create, change and read back a note whose title is `count` times `letter`, then `tail`
+fn _long_title(v, letter, count, tail): i64 {
+    var tb = str_builder_new();
+    for (var i = 0; i < count; i = i + 1) { str_builder_add_cstr(tb, letter); }
+    str_builder_add_cstr(tb, tail);
+    var title = str_builder_build(tb);
+    var made = mneme_store_vault_create_note(v, mneme_store_create_note_new(title, 0, str_from("first"), vec_new(), 0 - 1));
+    assert_neq(made, 0, "a note with a long title is created");
+    if (made == 0) { return 0; }
+    var id = mneme_core_note_id(mneme_store_nwc_note(made));
+    assert_neq(mneme_store_vault_update_note(v, id, mneme_store_update_note_new(0, str_from("second"), 0)), 0, "and changed");
+    var got = mneme_store_vault_get_note(v, id);
+    assert_neq(got, 0, "and read");
+    if (got == 0) { return 0; }
+    assert(str_eq(mneme_core_note_title(mneme_store_nwc_note(got)), title), "with its whole title");
+    assert(str_eq_cstr(mneme_store_nwc_content(got), "second"), "and its text");
+    return 0;
+}
 
 fn main() {
     alloc_init();
@@ -134,6 +152,16 @@ fn main() {
     while (li < 300) { str_builder_putc(lt, 97); li = li + 1; }
     assert_eq(mneme_store_vault_create_note(vt, mneme_store_create_note_new(str_builder_build(lt), str_from("long.md"), str_from("x"), vec_new(), 0 - 1)), 0, "create with a 300-byte title fails");
     assert_eq(mneme_store_filestore_exists(load64(vt + 8), str_from("long.md")), 0, "and leaves no orphan file");
+    # a title as long as patra stores (255 bytes) makes a note, in letters of any width, and the note can be read and
+    # changed. Until ADR 019 its file name was too long to write.
+    var vl = _fresh_vault();
+    _long_title(vl, "a", 255, "");
+    _long_title(vl, "é", 127, "a");
+    _long_title(vl, "日", 85, "");
+    _long_title(vl, "𠀀", 63, "abc");
+    _long_title(vl, "日", 84, " 1");   # these two differ only in their last letter
+    _long_title(vl, "日", 84, " 2");
+    assert_eq(mneme_store_vault_count_notes(vl), 6, "each is a note of its own");
     # ⛔ an update whose note file cannot be read fails and writes NOTHING (it rewrote the note with no body)
     var cw = mneme_store_vault_create_note(vt, mneme_store_create_note_new(str_from("Keep"), 0, str_from("the body"), vec_new(), 0 - 1));
     var cwid = mneme_core_note_id(mneme_store_nwc_note(cw));
@@ -166,4 +194,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

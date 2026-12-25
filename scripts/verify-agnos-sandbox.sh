@@ -48,7 +48,7 @@ check "Data dir writable" touch "$DATA_DIR/.sandbox-test" && rm "$DATA_DIR/.sand
 echo ""
 echo "4. Daimon Integration"
 DAIMON_URL="${DAIMON_URL:-http://127.0.0.1:8090}"
-check "Daimon reachable" curl -sf "$DAIMON_URL/health"
+check "Daimon reachable" curl -sf "$DAIMON_URL/v1/health"
 
 # 5. API server smoke test
 echo ""

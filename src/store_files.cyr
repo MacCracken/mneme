@@ -2,6 +2,7 @@
 # FileStore over lib/io (file_read_all/write_all/exists) + sys_mkdir/sys_unlink;
 # content_hash via sigil sha256; title_to_path is pure. Async #[tokio::test]s → sync.
 # Requires: lib/sigil.cyr (sha256), fs (path_join/path_dirname), io, syscalls.
+include "src/core_text.cyr"
 
 fn _fs_cstr(s: Str): i64 {
     var n = str_len(s);
@@ -19,7 +20,7 @@ fn _fs_mkdir_p(dir: Str): i64 {
     var i = 1;
     while (i <= n) {
         if (i == n || load8(d + i) == 47) {
-            sys_mkdir(_fs_cstr(str_substr(dir, 0, i)), 493);   # 0755
+            xmkdir(_fs_cstr(str_substr(dir, 0, i)), 493);   # 0755
         }
         i = i + 1;
     }
@@ -89,7 +90,7 @@ fn mneme_store_filestore_write_note(fs, rel: Str, content: Str): i64 {
 # delete; returns 0 on success, negative (e.g. -ENOENT) if not found (-22 for an unsafe `rel`)
 fn mneme_store_filestore_delete_note(fs, rel: Str): i64 {
     if (mneme_store_note_path_is_safe(rel) == 0) { return 0 - 22; }
-    return sys_unlink(_fs_cstr(path_join(load64(fs), rel)));
+    return xunlink(_fs_cstr(path_join(load64(fs), rel)));
 }
 fn mneme_store_filestore_exists(fs, rel: Str): i64 {
     if (mneme_store_note_path_is_safe(rel) == 0) { return 0; }
@@ -111,40 +112,10 @@ fn mneme_store_content_hash(content: Str): i64 {
     return str_builder_build(sb);
 }
 
-# title -> "<slug>.md" (alnum->lower, else '-', collapse '-' runs, trim trailing)
+# title -> "<slug>.md" (mneme_core_text_slug: a title in any script keeps its letters)
 fn mneme_store_title_to_path(title: Str): i64 {
-    var n = str_len(title);
-    var d = str_data(title);
-    var tmp = str_builder_new();
-    var i = 0;
-    while (i < n) {
-        var c = load8(d + i);
-        if ((c >= 48 && c <= 57) || (c >= 97 && c <= 122)) { str_builder_putc(tmp, c); }
-        elif (c >= 65 && c <= 90) { str_builder_putc(tmp, c + 32); }
-        else { str_builder_putc(tmp, 45); }
-        i = i + 1;
-    }
-    var mapped = str_builder_build(tmp);
-    var mn = str_len(mapped);
-    var md = str_data(mapped);
-    var out = str_builder_new();
-    var start = 0;
-    var first = 1;
-    var k = 0;
-    while (k <= mn) {
-        var isend = 0;
-        if (k == mn) { isend = 1; }
-        elif (load8(md + k) == 45) { isend = 1; }
-        if (isend == 1) {
-            if (k > start) {
-                if (first == 0) { str_builder_putc(out, 45); }
-                str_builder_add(out, str_substr(mapped, start, k));
-                first = 0;
-            }
-            start = k + 1;
-        }
-        k = k + 1;
-    }
-    str_builder_add_cstr(out, ".md");
-    return str_builder_build(out);
+    var sb = str_builder_new();
+    str_builder_add(sb, mneme_core_text_slug(title, 0));
+    str_builder_add_cstr(sb, ".md");
+    return str_builder_build(sb);
 }

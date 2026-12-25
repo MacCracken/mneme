@@ -10,7 +10,7 @@
 # - Uuid note IDs are opaque i64 handles here (dedup compares by == , which is
 #   what the Rust `id != note_id` retain does). Tests pass distinct integers.
 # - Vec<f32> embeddings are represented as a vec of f64 IEEE-754 bit patterns
-#   (Cyrius has no native f32/f64; f64 bits live in i64). Rust's f32 math is
+#   (the f64 bits live in an i64). Rust's f32 math is
 #   reproduced in f64 — the tests only check components / norm within 1e-5.
 # - `embeddings: &[(Uuid, Vec<f32>)]` is a vec of _cb_pair structs [id@0, emb@8].
 # - Requires math (f64_* builtins + f64_sqrt); in stdlib under `cyrius test`.

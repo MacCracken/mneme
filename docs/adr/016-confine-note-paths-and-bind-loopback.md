@@ -3,6 +3,11 @@
 **Status**: Accepted
 **Date**: 2026-11-12
 
+**Note (2026-12-24, mneme 1.4.0):** a server bound to another loopback address (`MNEME_BIND=127.0.0.2`) refused every
+request sent to that address, because its `Host` was none of the three names below. Any address of `127.0.0.0/8` is a
+loopback `Host` now: it is a number, and DNS rebinding needs a name. The URL daimon is told to call follows `MNEME_BIND`
+too; `MNEME_MCP_CALLBACK` is for a daimon that reaches mneme by another address or name.
+
 ## Context
 
 Two places where the port faithfully reproduced Rust behaviour that is unsafe in the setting mneme now runs in.

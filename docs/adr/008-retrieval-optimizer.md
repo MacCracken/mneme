@@ -3,6 +3,10 @@
 ## Status
 Accepted
 
+**Note (2026-12-24):** the Cyrius version keeps the optimizer's state in memory. It has the state's JSON form, and
+nothing writes `optimizer.json` or reads it. An arm is picked for each search over MCP, and no search uses its weights
+yet: see the [roadmap](../development/roadmap.md).
+
 ## Context
 
 Mneme's hybrid search combines full-text (BM25) and semantic (vector) signals with a recency boost. The optimal blend weights vary by user, vault content, and query type. Static weights cannot adapt to these differences. We needed a lightweight mechanism to learn better weights from user behavior.

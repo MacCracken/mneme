@@ -41,9 +41,11 @@ fn main() {
     # daimon client base url still flows through
     var client = mneme_ai_daimon_client_new(0, 0);
     assert_eq(str_eq_cstr(mneme_ai_daimon_client_base_url(client), "http://127.0.0.1:8090"), 1, "daimon default url");
+    # 1.4.0: daimon's health route is /v1/health (its src/router.cyr); /health answers 404, which read as "down"
+    assert_streq(str_cstr(_daimon_health_url(client)), "http://127.0.0.1:8090/v1/health", "the health check asks daimon's route");
 
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

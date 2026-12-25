@@ -1,6 +1,7 @@
 # mneme-ai — AI-assisted writing (ported from rust-old/crates/mneme-ai/src/writer.rs)
 # The daimon generation path is DEFERRED; local_assist heuristics + WriteResult
 # serde are pure and are what the Rust tests exercise.
+include "src/core_text.cyr"
 
 enum WriteAction { WRITE_COMPLETE; WRITE_REWORD; WRITE_EXPAND; }
 enum WriteSource { WRITE_SOURCE_DAIMON; WRITE_SOURCE_LOCAL; }
@@ -39,19 +40,6 @@ fn _wr_trim(s: Str): i64 {
     var b = n;
     while (b > a && _wr_ws(load8(d + b - 1)) == 1) { b = b - 1; }
     return str_substr(s, a, b);
-}
-fn _wr_lower(s: Str): i64 {
-    var sb = str_builder_new();
-    var n = str_len(s);
-    var d = str_data(s);
-    var i = 0;
-    while (i < n) {
-        var c = load8(d + i);
-        if (c >= 65 && c <= 90) { c = c + 32; }
-        str_builder_putc(sb, c);
-        i = i + 1;
-    }
-    return str_builder_build(sb);
 }
 # split on '.', trim each, keep non-empty
 fn _wr_split_dot(text: Str): i64 {
@@ -141,7 +129,7 @@ fn mneme_ai_writer_local_assist(req): i64 {
         var s = vec_get(sentences, i);
         str_builder_add(sb, s);
         str_builder_add_cstr(sb, ". To elaborate on this point, ");
-        str_builder_add(sb, _wr_lower(s));
+        str_builder_add(sb, mneme_core_text_lower(s));
         str_builder_add_cstr(sb, " is worth examining in greater detail. ");
         i = i + 1;
     }

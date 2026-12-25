@@ -32,6 +32,53 @@ include "src/mcp_server.cyr"
 
 fn _pv(s) { return bayan_json_v_parse_buf(s, strlen(s)); }
 
+# --- the arguments of a tool: what its schema says against what its handler reads (1.4.0) ---
+# The kind of argument `name` in `schema`, or -1 when it has none.
+fn _schema_kind(schema, name: Str): i64 {
+    var a = mneme_mcp_tool_schema_arg(schema, str_cstr(name));
+    if (a == 0) { return 0 - 1; }
+    return mneme_mcp_tool_arg_kind(a);
+}
+# Collect the names that follow `call` in `text` into `names`; -1 for one the schema does not have as `kind`.
+fn _reads(text: Str, call, kind, schema, names): i64 {
+    var ok = 0;
+    var rest = text;
+    var at = str_index_of_cstr(rest, call);
+    while (at >= 0) {
+        rest = str_substr(rest, at + strlen(call), str_len(rest));
+        var name = str_substr(rest, 0, str_index_of_cstr(rest, "\""));
+        vec_push(names, name);
+        if (_schema_kind(schema, name) != kind) { ok = 0 - 1; }
+        at = str_index_of_cstr(rest, call);
+    }
+    return ok;
+}
+# 1 when the handler of `tool`, read from its source text, takes exactly the arguments the schema lists.
+fn _schema_matches_handler(src: Str, tool): i64 {
+    var schema = mneme_mcp_tool_def_input_schema(tool);
+    var name = mneme_mcp_tool_def_name(tool);
+    var head = str_builder_new();
+    str_builder_add_cstr(head, "\nfn _mcp_handle_");
+    str_builder_add(head, str_substr(name, 6, str_len(name)));   # past "mneme_"
+    str_builder_add_cstr(head, "(");
+    var at = str_index_of_cstr(src, str_cstr(str_builder_build(head)));
+    if (at < 0) { return 0; }
+    var text = str_substr(src, at + 1, str_len(src));
+    var end = str_index_of_cstr(text, "\n}\n");
+    text = str_substr(text, 0, end);
+    var names = vec_new();
+    var ok = _reads(text, "mcp_args_get_str(args, \"", TOOL_ARG_STRING, schema, names);
+    ok = ok + _reads(text, "mcp_parse_uuid(args, \"", TOOL_ARG_STRING, schema, names);
+    ok = ok + _reads(text, "mcp_args_get_int(args, \"", TOOL_ARG_INTEGER, schema, names);
+    ok = ok + _reads(text, "mcp_args_get_arr(args, \"", TOOL_ARG_STRINGS, schema, names);
+    if (str_index_of_cstr(text, "_mcp_resolve(args,") >= 0) {   # which reads `vault`
+        vec_push(names, str_from("vault"));
+        if (_schema_kind(schema, str_from("vault")) != TOOL_ARG_STRING) { ok = 0 - 1; }
+    }
+    if (ok != 0) { return 0; }
+    return vec_len(names) == vec_len(mneme_mcp_tool_schema_args(schema));
+}
+
 fn main() {
     alloc_init();
     test_group("mcp_server pure parse (1.1.0)");
@@ -75,8 +122,37 @@ fn main() {
     _mcp_schema_json(sb2, _mcp_obj(_mcp_req0()));
     assert_eq(str_eq_cstr(str_builder_build(sb2), "{\"type\":\"object\"}"), 1, "schema: no required -> minimal {type:object}");
 
-    # --- _mcp_reg_body (1.1.1): includes the real inputSchema, with callback_url BEFORE it (daimon's flat parser
-    #     reports "missing callback_url" if a nested object precedes it). ---
+    var sb3 = str_builder_new();
+    _mcp_schema_json(sb3, mneme_mcp_tool_schema_new(str_from("object"), 0));
+    assert_eq(str_eq_cstr(str_builder_build(sb3), "{\"type\":\"object\"}"), 1, "schema: no list of required names is an empty one");
+
+    # --- 1.4.0: every argument is in the schema, with its type and description (rust-old/crates/mneme-mcp/src/protocol.rs) ---
+    var tools = mneme_mcp_tool_definitions();
+    var sb4 = str_builder_new();
+    _mcp_schema_json(sb4, mneme_mcp_tool_def_input_schema(mneme_mcp_tool_find(tools, "mneme_create_note")));
+    var cs = str_builder_build(sb4);
+    assert(str_eq_cstr(cs, "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\",\"description\":\"Note title\"},\"content\":{\"type\":\"string\",\"description\":\"Markdown content\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Tags to apply (e.g. [\\\"rust\\\", \\\"project/agnos\\\"])\"},\"path\":{\"type\":\"string\",\"description\":\"Optional file path relative to vault (auto-generated from title if omitted)\"},\"vault\":{\"type\":\"string\",\"description\":\"Optional vault name or ID (default: active vault)\"}},\"required\":[\"title\",\"content\"]}"), "create_note: `tags` is an optional list of strings");
+    assert_neq(_pv(str_cstr(cs)), 0, "and the schema is JSON");
+    var sb5 = str_builder_new();
+    _mcp_schema_json(sb5, mneme_mcp_tool_def_input_schema(mneme_mcp_tool_find(tools, "mneme_search")));
+    assert(str_index_of_cstr(str_builder_build(sb5), "\"limit\":{\"type\":\"integer\",\"description\":\"Max results (default: 10)\"}") > 0, "search: `limit` is a number");
+    var sb6 = str_builder_new();
+    var half = _mcp_obj(_mcp_req2("a", "b"));
+    _mcp_arg(half, "b", TOOL_ARG_INTEGER, "B");
+    _mcp_schema_json(sb6, half);
+    assert(str_eq_cstr(str_builder_build(sb6), "{\"type\":\"object\",\"properties\":{\"b\":{\"type\":\"integer\",\"description\":\"B\"},\"a\":{\"type\":\"string\"}},\"required\":[\"a\",\"b\"]}"), "a required name with no argument beside it is a string");
+    var handlers_len[8];
+    var handlers_buf = file_read_whole("src/mcp_tools.cyr", &handlers_len);
+    assert_neq(handlers_buf, 0, "the handlers' source is there");
+    var handlers = str_new(handlers_buf, load64(&handlers_len));
+    var ti = 0;
+    while (ti < vec_len(tools)) {
+        assert(_schema_matches_handler(handlers, vec_get(tools, ti)), str_cstr(mneme_mcp_tool_def_name(vec_get(tools, ti))));
+        ti = ti + 1;
+    }
+
+    # --- _mcp_reg_body (1.1.1): includes the real inputSchema, with callback_url BEFORE it (a daimon
+    #     that scanned the body flatly reported "missing callback_url" for the other order). ---
     var body = _mcp_reg_body(str_from("mneme_create_note"), str_from("Create a note"), _mcp_obj(_mcp_req2("title", "content")), str_from("http://127.0.0.1:8100"));
     assert_eq(str_eq_cstr(body, "{\"name\":\"mneme_create_note\",\"description\":\"Create a note\",\"callback_url\":\"http://127.0.0.1:8100\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"title\",\"content\"]}}"), 1, "reg body: callback_url before the real inputSchema (never a bare {})");
 
@@ -86,18 +162,30 @@ fn main() {
     # --- 1.2.3: the request filter's helpers ---
     assert_eq(_mcp_host_is_loopback("127.0.0.1:8100"), 1, "host 127.0.0.1:port");
     assert_eq(_mcp_host_is_loopback("127.0.0.1"), 1, "host 127.0.0.1");
+    assert_eq(_mcp_host_is_loopback("127.0.0.2:8100"), 1, "host 127.0.0.2:port, which MNEME_BIND can name");
+    assert_eq(_mcp_host_is_loopback("127.255.255.254"), 1, "and the longest of them");
     assert_eq(_mcp_host_is_loopback("localhost:8100"), 1, "host localhost:port");
     assert_eq(_mcp_host_is_loopback("LocalHost"), 1, "host localhost, any case");
     assert_eq(_mcp_host_is_loopback("[::1]:8100"), 1, "host [::1]:port");
     assert_eq(_mcp_host_is_loopback(0), 1, "no Host header (not a browser)");
     assert_eq(_mcp_host_is_loopback("evil.example:8100"), 0, "a rebinding name is refused");
     assert_eq(_mcp_host_is_loopback("127.0.0.1.evil.example"), 0, "a lookalike is refused");
+    assert_eq(_mcp_host_is_loopback("127.0.0.2.evil.example:8100"), 0, "so is one of 127.0.0.2");
+    assert_eq(_mcp_host_is_loopback("10.0.0.1:8100"), 0, "another address is refused");
+    assert_eq(_mcp_host_is_loopback("127.0.0:8100"), 0, "three numbers are no address");
+    assert_eq(_mcp_host_is_loopback("127.evil.example.a.name.longer.than.an.address"), 0, "nor is a long name");
+    assert_eq(_mcp_host_is_loopback(""), 0, "an empty Host is refused");
     assert_eq(_mcp_host_is_loopback("localhostx"), 0, "localhostx is refused");
     assert_eq(_mcp_hdr_starts("application/json", "application/json"), 1, "content-type json");
     assert_eq(_mcp_hdr_starts("Application/JSON; charset=utf-8", "application/json"), 1, "content-type json, any case, with params");
     assert_eq(_mcp_hdr_starts("text/plain", "application/json"), 0, "text/plain refused");
     assert_eq(_mcp_hdr_starts(0, "application/json"), 0, "missing content-type refused");
     assert_eq(_mcp_bind_addr(), INADDR_LOOPBACK(), "binds loopback by default (MNEME_BIND unset)");
+    # daimon is told the address the server listens on
+    assert(str_eq_cstr(_mcp_default_callback(INADDR_LOOPBACK(), 8100), "http://127.0.0.1:8100"), "loopback's callback");
+    assert(str_eq_cstr(_mcp_default_callback(net_parse_ipv4("127.0.0.2"), 18106), "http://127.0.0.2:18106"), "another loopback address's");
+    assert(str_eq_cstr(_mcp_default_callback(net_parse_ipv4("192.168.10.255"), 80), "http://192.168.10.255:80"), "the network's");
+    assert(str_eq_cstr(_mcp_default_callback(INADDR_ANY(), 8100), "http://127.0.0.1:8100"), "every address: loopback is one of them");
 
     return assert_summary();
 }

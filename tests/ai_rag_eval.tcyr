@@ -89,6 +89,14 @@ fn main() {
     var restored = mneme_ai_rag_eval_aggregates_from_json(mneme_ai_rag_eval_aggregates_to_json(agg2));
     assert_eq(mneme_ai_rag_eval_aggregates_query_count(restored), 1, "restored count 1");
     assert_eq(_approx(mneme_ai_rag_eval_aggregates_avg_faithfulness(restored), f64_parse("0.7")), 1, "restored avg_f 0.7");
+    # 1.4.0: the JSON holds numbers (it held their raw bits), and every one of them reads back as the same f64
+    assert_streq(str_cstr(mneme_ai_rag_eval_aggregates_to_json(agg2)), "{\"query_count\":1,\"avg_faithfulness\":0.7,\"avg_relevance\":0.5,\"avg_utilization\":0.3,\"avg_overall\":0.55,\"sum_faithfulness\":0.7,\"sum_relevance\":0.5,\"sum_utilization\":0.3,\"sum_overall\":0.55}", "aggregates as JSON");
+    mneme_ai_rag_eval_aggregates_record(agg2, mneme_ai_rag_eval_scores_new(f64_parse("0.1"), f64_parse("0.2"), f64_from(1), f64_parse("1e-7")));
+    mneme_ai_rag_eval_aggregates_record(agg2, mneme_ai_rag_eval_scores_new(f64_from(0), f64_parse("0.123456789"), f64_from(0), f64_from(1)));
+    restored = mneme_ai_rag_eval_aggregates_from_json(mneme_ai_rag_eval_aggregates_to_json(agg2));
+    var same = 0;
+    for (var off = 0; off < 72; off = off + 8) { if (load64(restored + off) == load64(agg2 + off)) { same = same + 1; } }
+    assert_eq(same, 9, "all nine fields read back exactly");
 
     # tokenize_filters_stopwords
     var t1 = mneme_ai_rag_tokenize(str_from("the quick brown fox jumps over the lazy dog"));
@@ -116,4 +124,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

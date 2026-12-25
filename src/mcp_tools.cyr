@@ -78,22 +78,6 @@ fn mcp_engines_get(engines, vault_id): i64 {
     return 0;
 }
 
-# compact f64 → decimal (up to 3 places) for score display (untested value)
-fn _mt_score_str(x): i64 {
-    var sb = str_builder_new();
-    if (f64_le(x, f64_from(0)) == 1 && x != 0) { str_builder_putc(sb, 45); x = f64_neg(x); }   # x != +0.0 (its bits are 0)
-    var ip = f64_to(f64_trunc(x));
-    var scaled = f64_to(f64_round(f64_mul(f64_sub(x, f64_from(ip)), f64_from(1000))));
-    if (scaled >= 1000) { ip = ip + 1; scaled = scaled - 1000; }
-    str_builder_add_int(sb, ip);
-    if (scaled > 0) {
-        str_builder_putc(sb, 46);
-        str_builder_add_int(sb, scaled / 100);
-        str_builder_add_int(sb, (scaled / 10) % 10);
-        str_builder_add_int(sb, scaled % 10);
-    }
-    return str_builder_build(sb);
-}
 # parse_uuid: 0 on missing/invalid, else the 16-byte uuid (Rust: Uuid::parse_str — every form it accepts).
 fn mcp_parse_uuid(args, field): i64 {
     var s = mcp_args_get_str(args, field);
@@ -178,7 +162,7 @@ fn _mcp_handle_search(id_raw, args, manager, engines): i64 {
         str_builder_add_cstr(sb, "** (ID: ");
         str_builder_add(sb, mneme_core_uuid_to_string(mneme_search_result_note_id(r)));
         str_builder_add_cstr(sb, ", score: ");
-        str_builder_add(sb, _mt_score_str(mneme_search_result_score(r)));
+        fmt_float_fixed(sb, mneme_search_result_score(r), 2);   # Rust: {:.2}
         str_builder_add_cstr(sb, ")\n   Path: ");
         str_builder_add(sb, mneme_search_result_path(r));
         str_builder_add_cstr(sb, "\n   ");

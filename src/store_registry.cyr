@@ -105,14 +105,7 @@ fn mneme_store_registry_remove(r, id): i64 {
         i = i + 1;
     }
     if (pos < 0) { return 0; }
-    # rebuild entries without pos (no vec_remove; construct a fresh vec)
-    var out = vec_new();
-    var j = 0;
-    while (j < vec_len(entries)) {
-        if (j != pos) { vec_push(out, vec_get(entries, j)); }
-        j = j + 1;
-    }
-    store64(r + 8, out);
+    vec_remove(entries, pos);
     return 1;
 }
 

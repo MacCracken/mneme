@@ -8,17 +8,17 @@
 
 ## Project Identity
 
-**mneme** — Cyrius port of a Rust project (0 lines preserved at `rust-old/`).
+**mneme** — Cyrius port of a Rust project (21,014 lines preserved at `rust-old/`).
 
 - **Type**: Port (Rust → Cyrius)
-- **License**: GPL-3.0-only
+- **License**: AGPL-3.0-only
 - **Language**: Cyrius (toolchain pinned in `cyrius.cyml [package].cyrius`)
 - **Version**: `VERSION` at the project root is the source of truth — do not inline the number here
 - **Standards**: [First-Party Standards](https://github.com/MacCracken/agnosticos/blob/main/docs/development/applications/first-party-standards.md) · [First-Party Documentation](https://github.com/MacCracken/agnosticos/blob/main/docs/development/applications/first-party-documentation.md)
 
 ## Goal
 
-_TODO: one-or-two-sentence mission statement. What does mneme OWN in the stack? Durable — doesn't change per release._
+mneme is the knowledge base of AGNOS: it owns a person's notes as plain Markdown files, the index that finds them, and the links between them, for the person at a terminal and for an agent over MCP. Serving models is hoosh's, and running agents is daimon's.
 
 ## Current State
 
@@ -45,9 +45,9 @@ cyrius test                              # run tests/*.tcyr
 - **Correctness over cleverness** — if the Cyrius behavior diverges silently from Rust, the bugs win
 - Test after every change, not after the feature is "done"
 - ONE change at a time — never bundle unrelated changes
-- Build with `cyrius build`, not raw `cat file | cc5` — the manifest auto-resolves deps
+- Build with `cyrius build`, not raw `cat file | cycc` — the manifest auto-resolves deps
 - Source files only need project includes — stdlib auto-resolves from `cyrius.cyml`
-- `var buf[N]` = N **bytes**, not N entries
+- `var buf[N]` in a function = N **bytes**, not N entries; at module scope it is N 8-byte words
 
 ## Rules (Hard Constraints)
 
@@ -65,5 +65,5 @@ cyrius test                              # run tests/*.tcyr
 - [`docs/guides/`](docs/guides/) — Task-oriented how-tos
 - [`docs/examples/`](docs/examples/) — Runnable examples
 - [`docs/development/state.md`](docs/development/state.md) — Live state
-- [`docs/development/roadmap.md`](docs/development/roadmap.md) — Milestones through v1.0
+- [`docs/development/roadmap.md`](docs/development/roadmap.md) — Open work, in order
 

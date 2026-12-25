@@ -115,8 +115,53 @@ fn main() {
     }
     assert_eq(sorted_ok, 1, "dups sorted desc");
 
+    # the most alike pair first, though it is found last; two pairs equally alike in the order found
+    var alike = vec_new();
+    vec_push(alike, _mk("one", "alpha bravo charlie", 0));
+    vec_push(alike, _mk("two", "alpha bravo delta", 0));
+    vec_push(alike, _mk("six", "golf hotel india", 0));
+    vec_push(alike, _mk("six", "golf hotel india", 0));
+    var d9 = mneme_ai_detect_duplicates(alike, f64_parse("0.2"));
+    assert_eq(vec_len(d9), 2, "two pairs");
+    assert_eq(str_eq_cstr(mneme_ai_dup_pair_note_a_title(vec_get(d9, 0)), "six"), 1, "the identical pair is first");
+    assert_eq(str_eq_cstr(mneme_ai_dup_pair_note_a_title(vec_get(d9, 1)), "one"), 1, "the other second");
+    var sims = vec_new();
+    var other = mneme_core_uuid_v4();
+    var scores = vec_new();
+    vec_push(scores, f64_parse("0.7"));
+    vec_push(scores, f64_parse("0.9"));
+    vec_push(scores, f64_parse("0.7"));
+    for (var q = 0; q < 3; q = q + 1) {
+        var sm = alloc(24);
+        store64(sm, other);
+        store64(sm + 8, str_from("other"));
+        store64(sm + 16, vec_get(scores, q));
+        var sl = vec_new();
+        vec_push(sl, sm);
+        var en = alloc(24);
+        store64(en, mneme_core_uuid_v4());
+        var names = "xyz";
+        store64(en + 8, str_new(names + q, 1));
+        store64(en + 16, sl);
+        vec_push(sims, en);
+    }
+    var ds = mneme_ai_detect_duplicates_semantic(sims, f64_parse("0.5"));
+    assert_eq(vec_len(ds), 3, "three pairs by meaning");
+    assert_eq(str_eq_cstr(mneme_ai_dup_pair_note_a_title(vec_get(ds, 0)), "y"), 1, "the closest first");
+    assert_eq(str_eq_cstr(mneme_ai_dup_pair_note_a_title(vec_get(ds, 1)), "x"), 1, "then the equal ones, the first found");
+    assert_eq(str_eq_cstr(mneme_ai_dup_pair_note_a_title(vec_get(ds, 2)), "z"), 1, "and the one after it");
+    # stale notes: the oldest first, equal ages in the order given
+    var ages = vec_new();
+    vec_push(ages, _mk("first", "c", 100));
+    vec_push(ages, _mk("second", "c", 100));
+    vec_push(ages, _mk("oldest", "c", 300));
+    var st10 = mneme_ai_detect_stale(ages, 90);
+    assert_eq(str_eq_cstr(mneme_ai_stale_note_title(vec_get(st10, 0)), "oldest"), 1, "stale: the oldest first");
+    assert_eq(str_eq_cstr(mneme_ai_stale_note_title(vec_get(st10, 1)), "first"), 1, "stale: then the first of two equal ages");
+    assert_eq(str_eq_cstr(mneme_ai_stale_note_title(vec_get(st10, 2)), "second"), 1, "stale: and the second");
+
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

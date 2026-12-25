@@ -159,6 +159,7 @@ fn main() {
     assert_eq(_st(srr), 200, "search 200");
     assert_eq(_has(_bd(srr), "\"search_id\""), 1, "search has id");
     assert_eq(_has(_bd(srr), "\"note_id\""), 1, "search results non-empty");
+    assert_eq(_has(_bd(srr), "\"score\":1.0,"), 1, "the score as serde_json writes it");
 
     # list_tags
     var app7 = _app();
@@ -189,6 +190,7 @@ fn main() {
     var cor = _req(app9, "GET", _notepath("/v1/ai/concepts/", c9), "");
     assert_eq(_st(cor), 200, "concepts 200");
     assert_eq(_has(_bd(cor), "\"term\""), 1, "concepts non-empty");
+    assert_eq(_has(_bd(cor), "{\"term\":\"rust\",\"kind\":\"key_term\",\"score\":0.06956521739130435,\"occurrences\":4}"), 1, "a concept carries its score, as in Rust: 4 of 23 words, times 0.4 for its length");
 
     # suggest_tags_for_note
     var app10 = _app();
@@ -196,6 +198,7 @@ fn main() {
     var sgr = _req(app10, "GET", _notepath("/v1/ai/suggest-tags/", s10), "");
     assert_eq(_st(sgr), 200, "suggest-tags 200");
     assert_eq(_has(_bd(sgr), "\"tag\""), 1, "suggest-tags non-empty");
+    assert_eq(_has(_bd(sgr), "\"tag\":\"machine\",\"confidence\":0.044871794871794865}"), 1, "a confidence keeps every digit (it stopped at three)");
 
     # list_templates
     var lt = _reqc(_app(), "GET", "/v1/templates", "");
@@ -356,4 +359,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

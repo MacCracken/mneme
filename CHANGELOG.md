@@ -4,6 +4,116 @@ All notable changes to Mneme will be documented in this file.
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-24
+
+**Text in any script, HTML export through bayan, and a `mneme serve` that gives its memory back.** The toolchain moves
+from cyrius `6.7.18` to `6.7.24`, whose library takes over work mneme did by hand: Unicode classes, sorting, float text,
+RFC 3339 dates and per-request allocation. 63 test files and 1,358 assertions became 66 and 1,813, all green.
+
+### Changed
+- **File names and links of new notes keep their letters.** A title's slug mapped every byte outside ASCII to `-`:
+  `日本語` became `.md`, and `Résumé` became `r-sum.md`. It keeps the letters and numbers of any script now, as Rust
+  does: `résumé.md`. A note that exists keeps the file it has. This holds for new notes, wiki links, templates, the
+  Notion import and the PDF file names.
+- **A long title gets a shortened file name** ([ADR 019](docs/adr/019-shorten-long-file-names.md)). A slug of more than
+  224 bytes is cut after a whole character and ends in eight hex digits made from the whole of it, so two long titles
+  that begin alike keep two files. No title the database can store (255 bytes) is too long for its file name any more,
+  in any script. An ASCII title of more than about 235 bytes was refused with "Failed to create note". Now that a name
+  keeps the letters of other scripts, at two to four bytes each, a sentence of 130 characters would have reached that
+  limit. A title with no letter or number (`!!!`) still has an empty slug and the file name `.md`, so a second one in a
+  vault is refused unless it comes with a path.
+- **HTML export is bayan's Markdown** ([ADR 018](docs/adr/018-html-export-on-bayan.md)), with the four extensions Rust
+  switched on: tables, strikethrough, task lists and bare links. mneme's converter knew headings to level three, flat
+  lists and simple emphasis; numbered and nested lists, code blocks, quotations, tables, images and rules came out as
+  paragraphs. Over 43 short texts the output equals comrak 0.36.0's (the version Rust used) byte for byte, but for two
+  differences the ADR names. The page source changes for almost every note.
+- **The MCP tools say what they take.** A tool's schema had only its required arguments, all as strings. It has every
+  argument now, with type and description: `tags` is an optional list of strings, `limit` an integer. daimon pins a
+  tool's definition when it first sees it, so one that already knows mneme serves the new definitions marked as
+  changed until they are accepted there.
+- **Float fields in JSON are numbers with all their digits**, as serde_json writes them.
+  - The RAG answer's four scores, the RAG averages and a trust override went out as raw bits
+    (`4602678819172646912` for 0.5).
+  - `/v1/search`'s `score` and `/v1/ai/suggest-tags`' `confidence` were cut to three decimals: `0.045` for
+    `0.044871794871794865`.
+  - `/v1/ai/concepts` left the score out.
+- **The score in the text of `mneme_search` has two decimals**, as in Rust: `score: 3.00`, where 1.3.0 wrote `score: 3`.
+- **A date stored with an offset is read in UTC**, as in Rust. `mneme_store_parse_datetime` took the first ten
+  characters as they stood: `2026-03-18T23:30:00-05:00` was the 18th and is the 19th, and `2026-13-45` was a date. It
+  reads RFC 3339, with a `T` or a space before the time, and SQLite's `YYYY-MM-DD HH:MM:SS`. What is neither is today;
+  it was the first of January of this year.
+- **The license is named the same everywhere:** `AGPL-3.0-only`, version 3 of the License only. The manifest, the
+  README and the package metadata said `AGPL-3.0`, and CLAUDE.md said `GPL-3.0-only`. `LICENSE` is unchanged.
+
+### Fixed
+- **Search finds text in any script.** The index, the query language, the concepts, the tag suggestions and the
+  duplicate finder split and lowercased by ASCII, so `日本語` could not be found at all and `Résumé` was two words. An
+  Obsidian tag lost its letters outside ASCII at either end. Chinese and Japanese are not split into words: a run of
+  characters is one word.
+- **`mneme serve` gives back a request's memory.** Nothing freed what a request allocated. Over 2,000 searches and
+  2,000 reads of a two-note vault the process grew from 5.1 MB to 52.8 MB in 1.3.0; it stays at about 3 MB. A note that
+  is written still adds what the index keeps of it. The query results of the database are freed too.
+- **`mneme serve` works on every loopback address.** With `MNEME_BIND=127.0.0.2` it told daimon to call `127.0.0.1`,
+  where nothing listened, and answered 403 to a request sent to its own address. The URL daimon gets follows
+  `MNEME_BIND` now (`127.0.0.1` when that is `0.0.0.0`), and any address of `127.0.0.0/8` is a loopback `Host`.
+  `MNEME_MCP_CALLBACK` still overrides the URL.
+- **The settings are read and written whole.** `mneme_core_config_from_toml` and `_to_toml` left out
+  `[context_retrieval]`, `registry_path` and everything in `[embedding]` but `backend`. A negative weight was written as
+  `0.0`, and one with more than ten decimals was cut. No program opens `mneme.toml` yet: the environment variables are
+  what `mneme` reads.
+- **A word wider than the column is broken in a PDF.** A long URL ran off the page. (A line of code is still not
+  wrapped.) The document's title, which a viewer shows in its own font, keeps the characters the page's fonts lack.
+- **A tag is escaped in an exported HTML page.** One holding `<script>` ran, in Rust too.
+- **daimon's health is asked at `/v1/health`**, the route it serves. It was `/health`, so the answer was always no.
+- **`cyrius build --agnos` builds.** It stopped at a system call whose form differs on AGNOS; three files had such
+  calls.
+- **The workflows download cyrius's `install.sh`, then run it.** Piped into `sh`, a failed download was an empty script
+  that succeeded.
+
+### Added
+- **A font of your own in the PDF export:** `mneme_io_pdf_options_with_font` takes the bytes of a TrueType font for the
+  characters the standard ones lack, and `mneme_io_render_pdf_with` renders with it. Without one they are still `?`,
+  counted and reported.
+- **`src/core_text.cyr`** (`mneme_core_text_words`, `_lower`, `_slug`, `_split_ws`, `_is_alnum`, `_trim_tag`) and
+  **`src/core_sort.cyr`** (`mneme_core_sort_f64_desc`, `_int_desc`).
+- **Schemas with arguments:** `mneme_mcp_tool_schema_add`, `_args`, `_arg`, and `mneme_mcp_tool_arg_name`, `_kind`,
+  `_description`.
+- **Settings:** `mneme_core_config_registry_path`, and `mneme_core_embedding_remote_url`, `_model`, `_api_key`,
+  `_dimensions`.
+- **Tests:** `core_text`, `core_sort` and `mcp_serve`, which sends whole requests through the served handler and checks
+  that what a request leaves behind outlives its memory. It also starts `mneme serve` with `MNEME_BIND=127.0.0.2` and
+  reads the address that daimon is told. `scripts/pdfcheck.sh --strict` validates 17 fixtures, from 12.
+- **Four suites clear their folders in `/tmp`** (`ui_app`, `ui_events`, `ui_render`, `store_manager`). They kept the notes
+  of the run before, so a broken build could fail every later run.
+
+### Removed
+- mneme's own Markdown-to-HTML converter, five float formatters, and twelve bubble and insertion sorts. The sorts are
+  the library's stable one, in the same order as before.
+
+### Performance
+- **About half the work for most operations.** Counted in processor instructions, 1.3.0 against 1.4.0: a search over 200
+  notes 1.41 M to 0.67 M, the 16-word tokenizer 61,000 to 30,000, a 4.3 KB note into the index 5.9 M to 3.6 M. The HTML
+  of 4.3 KB of plain paragraphs went from 2.3 M to 0.8 M, and markup saves less: the first 4.3 KB of the README, with its
+  headings and tables, went from 2.7 M to 2.2 M. The compiler and mneme both changed.
+  [`docs/benchmarks.md`](docs/benchmarks.md) has the table.
+- **`build/mneme` is 938,016 bytes**, from 1,564,240.
+
+### Toolchain
+- **cyrius `6.7.24`.** Folded libraries: bayan `1.11.7`, patra `1.17.3`, sandhi `1.14.10`, sakshi `2.7.1`, sigil
+  `3.14.9`. New leaves: `bayan-pdf` (the PDF half of bayan is its own module now), `unicode`, `float_text` and `sort`.
+  Every file in `lib/` matches the `6.7.24` library.
+
+### Docs
+- README and CONTRIBUTING describe the Cyrius program; they described the Rust one. The user guide, the API reference
+  and the architecture page open with what of them holds today.
+- The user guide's environment variables and data folder are what the program uses. Where it shows `mneme.toml`, the
+  form is the one the code reads, and it says that no program opens the file. It no longer promises
+  `.mneme/optimizer.json`, `.mneme/training.jsonl`, an `attachments/` folder or a `trust:` line that has an effect:
+  no program here writes or uses them.
+- ADRs 001, 003, 007, 008, 009, 011, 012, 013, 014, 016 and 017 have a note on what has changed since.
+- `docs/benchmarks.md` has the 1.2.3 figures, and says that the ranking is not BM25.
+- The issue about empty MCP schemas is archived: daimon reads the registration as JSON, and the schemas are complete.
+
 ## [1.3.0] — 2026-11-12
 
 **PDF export moves onto bayan's PDF writer (`bayan_pdf_*`), which retires the three live export defects bayan's
@@ -71,7 +181,7 @@ substitution fixtures. Toolchain unchanged at `6.7.18`.
 - `scripts/pdfcheck.sh --strict`: 12/12. `tests/mneme.fcyr`: ok. Benches run.
 - **CP1252 bytes:** the encoding fixture's content stream holds `\x97` (—), `\x93`/`\x94` (“ ”) and `\x80` (€).
   bayan's `pdfcheck.py --text` shows those four as blanks because it decodes Latin-1; bayan's own reader extracts
-  them correctly.
+  them correctly. Filed with bayan as `2026-11-12-pdfcheck-text-decodes-winansi-as-latin1`.
 
 ## [1.2.3] — 2026-11-12
 
@@ -634,7 +744,7 @@ every write failure reported success. Toolchain moved to Cyrius `6.5.33`.**
   upstream nicety). Unit-tested (`tests/mcp_server.tcyr`: the schema serializer + the registration body/ordering)
   and **live-verified** end to end — daimon now advertises typed `mneme_*` schemas and a thoth agentic turn against
   the full registry completes (was empty / 502). See
-  `docs/development/issues/2026-07-13-mcp-tools-advertise-empty-inputschema.md`.
+  `docs/development/issues/archived/2026-07-13-mcp-tools-advertise-empty-inputschema.md`.
 
 ## [1.1.0] — 2026-07-12
 

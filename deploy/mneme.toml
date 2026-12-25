@@ -9,7 +9,7 @@
 name = "mneme"
 version = "2026.3.13"
 description = "Mneme — AI-native knowledge base & personal notes"
-license = "AGPL-3.0"
+license = "AGPL-3.0-only"
 groups = ["productivity", "knowledge", "rust"]
 release = 1
 arch = "x86_64"

@@ -3,6 +3,9 @@
 **Status:** Accepted
 **Date:** 2026-03-15
 
+**Note (2026-12-24):** daimon 2.5.6 serves no `/v1/knowledge/cluster-label`, and the Cyrius version asks for none. Its
+clusters keep the "Cluster N" labels, and nothing calls it until notes have stored embeddings.
+
 ## Context
 
 Users with large vaults lack visibility into the topic structure of their knowledge. Manual folder organization doesn't scale and doesn't reflect the actual semantic relationships between notes.

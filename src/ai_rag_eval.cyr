@@ -1,9 +1,8 @@
 # mneme-ai — RAG evaluation metrics (ported from rust-old/crates/mneme-ai/src/rag_eval.rs)
 # Local, LLM-free token-overlap scoring (faithfulness / answer-relevance /
 # chunk-utilization / weighted overall) + running-average aggregates. Token sets
-# are dedup'd vec<Str>. f64 fields are IEEE-754 bit patterns; the aggregates'
-# JSON stores those f64 fields as their raw i64 bits (exact roundtrip — no test
-# inspects the JSON text; decimal f64 formatting is deferred).
+# are dedup'd vec<Str>. f64 fields are IEEE-754 bit patterns. Requires the stdlib leaf float_text.
+include "src/core_text.cyr"
 
 fn _re_cstr(s: Str): i64 {
     var n = str_len(s);
@@ -43,31 +42,11 @@ fn _re_intersection_count(a, b): i64 {
 # lowercase, split on non-alphanumeric, keep len>2 non-stopwords, dedup into a set
 fn mneme_ai_rag_tokenize(text: Str): i64 {
     var out = vec_new();
-    var n = str_len(text);
-    var d = str_data(text);
-    var start = 0;
+    var words = mneme_core_text_words(mneme_core_text_lower(text), 0);
     var i = 0;
-    while (i <= n) {
-        var issep = 1;
-        if (i < n) {
-            var c = load8(d + i);
-            if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)) { issep = 0; }
-        }
-        if (issep == 1) {
-            if (i > start) {
-                var sb = str_builder_new();
-                var j = start;
-                while (j < i) {
-                    var ch = load8(d + j);
-                    if (ch >= 65 && ch <= 90) { ch = ch + 32; }
-                    str_builder_putc(sb, ch);
-                    j = j + 1;
-                }
-                var tok = str_builder_build(sb);
-                if (str_len(tok) > 2 && _re_is_stopword(tok) == 0 && _re_set_has(out, tok) == 0) { vec_push(out, tok); }
-            }
-            start = i + 1;
-        }
+    while (i < vec_len(words)) {
+        var tok = vec_get(words, i);
+        if (str_len(tok) > 2 && _re_is_stopword(tok) == 0 && _re_set_has(out, tok) == 0) { vec_push(out, tok); }
         i = i + 1;
     }
     return out;
@@ -137,13 +116,26 @@ fn mneme_ai_rag_eval_aggregates_record(agg, scores): i64 {
     store64(agg + 32, f64_div(load64(agg + 64), n));
     return 0;
 }
-fn _re_json_int(json: Str, quoted_key): i64 {
+# where the value of `quoted_key` starts in `json`, or -1
+fn _re_json_at(json: Str, quoted_key): i64 {
     var pos = str_index_of_cstr(json, quoted_key);
-    if (pos < 0) { return 0; }
+    if (pos < 0) { return 0 - 1; }
     var n = str_len(json);
     var d = str_data(json);
     var i = pos + strlen(quoted_key);
     while (i < n && (load8(d + i) == 32 || load8(d + i) == 58)) { i = i + 1; }
+    return i;
+}
+fn _re_json_f64(json: Str, quoted_key): i64 {
+    var i = _re_json_at(json, quoted_key);
+    if (i < 0) { return 0; }
+    return f64_parse_n(str_data(json) + i, str_len(json) - i);
+}
+fn _re_json_int(json: Str, quoted_key): i64 {
+    var i = _re_json_at(json, quoted_key);
+    if (i < 0) { return 0; }
+    var n = str_len(json);
+    var d = str_data(json);
     var neg = 0;
     if (i < n && load8(d + i) == 45) { neg = 1; i = i + 1; }
     var v = 0;
@@ -151,40 +143,40 @@ fn _re_json_int(json: Str, quoted_key): i64 {
     if (neg == 1) { return 0 - v; }
     return v;
 }
-# JSON stores f64 fields as raw i64 bits (exact roundtrip)
+# The JSON serde_json writes: the f64 fields read back exactly. 1.4.0: they went out as their raw bits.
 fn mneme_ai_rag_eval_aggregates_to_json(a): i64 {
     var sb = str_builder_new();
     str_builder_add_cstr(sb, "{\"query_count\":");
     str_builder_add_int(sb, load64(a));
     str_builder_add_cstr(sb, ",\"avg_faithfulness\":");
-    str_builder_add_int(sb, load64(a + 8));
+    fmt_float_serde(sb, load64(a + 8));
     str_builder_add_cstr(sb, ",\"avg_relevance\":");
-    str_builder_add_int(sb, load64(a + 16));
+    fmt_float_serde(sb, load64(a + 16));
     str_builder_add_cstr(sb, ",\"avg_utilization\":");
-    str_builder_add_int(sb, load64(a + 24));
+    fmt_float_serde(sb, load64(a + 24));
     str_builder_add_cstr(sb, ",\"avg_overall\":");
-    str_builder_add_int(sb, load64(a + 32));
+    fmt_float_serde(sb, load64(a + 32));
     str_builder_add_cstr(sb, ",\"sum_faithfulness\":");
-    str_builder_add_int(sb, load64(a + 40));
+    fmt_float_serde(sb, load64(a + 40));
     str_builder_add_cstr(sb, ",\"sum_relevance\":");
-    str_builder_add_int(sb, load64(a + 48));
+    fmt_float_serde(sb, load64(a + 48));
     str_builder_add_cstr(sb, ",\"sum_utilization\":");
-    str_builder_add_int(sb, load64(a + 56));
+    fmt_float_serde(sb, load64(a + 56));
     str_builder_add_cstr(sb, ",\"sum_overall\":");
-    str_builder_add_int(sb, load64(a + 64));
+    fmt_float_serde(sb, load64(a + 64));
     str_builder_add_cstr(sb, "}");
     return str_builder_build(sb);
 }
 fn mneme_ai_rag_eval_aggregates_from_json(json: Str): i64 {
     var a = alloc(72);
     store64(a, _re_json_int(json, "\"query_count\""));
-    store64(a + 8, _re_json_int(json, "\"avg_faithfulness\""));
-    store64(a + 16, _re_json_int(json, "\"avg_relevance\""));
-    store64(a + 24, _re_json_int(json, "\"avg_utilization\""));
-    store64(a + 32, _re_json_int(json, "\"avg_overall\""));
-    store64(a + 40, _re_json_int(json, "\"sum_faithfulness\""));
-    store64(a + 48, _re_json_int(json, "\"sum_relevance\""));
-    store64(a + 56, _re_json_int(json, "\"sum_utilization\""));
-    store64(a + 64, _re_json_int(json, "\"sum_overall\""));
+    store64(a + 8, _re_json_f64(json, "\"avg_faithfulness\""));
+    store64(a + 16, _re_json_f64(json, "\"avg_relevance\""));
+    store64(a + 24, _re_json_f64(json, "\"avg_utilization\""));
+    store64(a + 32, _re_json_f64(json, "\"avg_overall\""));
+    store64(a + 40, _re_json_f64(json, "\"sum_faithfulness\""));
+    store64(a + 48, _re_json_f64(json, "\"sum_relevance\""));
+    store64(a + 56, _re_json_f64(json, "\"sum_utilization\""));
+    store64(a + 64, _re_json_f64(json, "\"sum_overall\""));
     return a;
 }

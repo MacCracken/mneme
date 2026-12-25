@@ -136,8 +136,26 @@ fn main() {
     assert_eq(vec_len(rv), 1, "one merged entry, not two");
     assert_eq(mneme_search_cross_vault_result_source(vec_get(rv, 0)), CROSS_VAULT_BOTH, "marked Both");
 
+    # ---- by score, whatever order the vaults come in; equal scores in vault order ----
+    var ovr = vec_new();
+    var ow = vec_new();
+    vec_push(ow, "0.5");
+    vec_push(ow, "2.0");
+    vec_push(ow, "0.5");
+    vec_push(ow, "1.0");
+    for (var oi = 0; oi < 4; oi = oi + 1) {
+        var ol = vec_new();
+        vec_push(ol, _make_ft(mneme_core_uuid_v4(), str_from("N"), f64_parse("1.0")));
+        var vn = "wxyz";
+        vec_push(ovr, mneme_search_vault_results_new(mneme_core_uuid_v4(), str_new(vn + oi, 1), f64_parse(vec_get(ow, oi)), ol, vec_new()));
+    }
+    var oo = mneme_search_cross_vault_merge(ovr, 10);
+    var os = str_builder_new();
+    for (var ok = 0; ok < vec_len(oo); ok = ok + 1) { str_builder_add(os, mneme_search_cross_vault_result_vault_name(vec_get(oo, ok))); }
+    assert_streq(str_cstr(str_builder_build(os)), "xzwy", "vault weights 0.5, 2, 0.5, 1 rank as 2, 1, 0.5, 0.5");
+
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

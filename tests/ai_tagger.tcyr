@@ -45,8 +45,27 @@ fn main() {
     var s4 = mneme_ai_suggest_tags(str_from("Rust Go Python Java TypeScript Kotlin Swift Rust Go Python Java TypeScript Kotlin Swift Rust Go Python Java TypeScript Kotlin Swift"), vec_new(), 3);
     assert_eq(vec_len(s4) <= 3, 1, "respects limit 3");
 
+    # by confidence: a tag that is the word itself (its score) before one that only holds it (0.7 of the score), which is
+    # before a new tag (0.5), whichever of them is found first
+    var voc = vec_new();
+    vec_push(voc, str_from("networking"));
+    vec_push(voc, str_from("network"));
+    var so = mneme_ai_suggest_tags(str_from("network network storage storage network"), voc, 5);
+    assert_eq(vec_len(so), 3, "three suggestions");
+    if (vec_len(so) == 3) {
+        assert_eq(str_eq_cstr(mneme_ai_tag_suggestion_tag(vec_get(so, 0)), "network"), 1, "the known tag first");
+        assert_eq(str_eq_cstr(mneme_ai_tag_suggestion_tag(vec_get(so, 1)), "networking"), 1, "then the one that holds it");
+        assert_eq(str_eq_cstr(mneme_ai_tag_suggestion_tag(vec_get(so, 2)), "storage"), 1, "then the new one");
+    }
+    # found in the other order: the more frequent word comes first, but it only names part of a tag
+    var voc2 = vec_new();
+    vec_push(voc2, str_from("networking"));
+    vec_push(voc2, str_from("storage"));
+    so = mneme_ai_suggest_tags(str_from("network network network storage storage storage storage network network"), voc2, 5);
+    assert_eq(str_eq_cstr(mneme_ai_tag_suggestion_tag(vec_get(so, 0)), "storage"), 1, "a lower score for the whole tag outranks a higher one for a part");
+
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

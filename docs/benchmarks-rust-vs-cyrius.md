@@ -10,6 +10,11 @@
 >   run** for this release — see "Why no Rust numbers yet" below. No prior criterion
 >   output was captured either.
 > - **Platform**: x86_64 Linux (the deploy target is AgnosticOS).
+>
+> **Since then** (1.2.3, cyrius 6.7.18): a UUID takes 133 ns and the 200-note search 103 µs, and 1.4.0 executes about
+> half the instructions of 1.3.0 for a search and for the tokenizer. The tables below keep the 1.0.0 figures they rank;
+> [`benchmarks.md`](benchmarks.md) has the current ones. Where they say BM25, the ranking is by the number of matched
+> words.
 
 ## Why no Rust numbers yet
 
@@ -82,13 +87,13 @@ the current cost **× how it scales with real use** (vault size, note count).
 
 | # | Target | Current (Cyrius) | Why slow | Optimization | Priority |
 |---|--------|------------------|----------|--------------|----------|
-| 1 | **Semantic search (vector distance)** | 35 ns/3-d → ~4.5 µs/384-d, **×N brute force** | O(N) scan; f64 heap-vec, no SIMD | ANN index (HNSW-style) + `simd`/`ganita` f64 lanes | **High** — the only path that scales *with the vault* |
+| 1 | **Semantic search (vector distance)** | 35 ns/3-d → ~4.5 µs/384-d, **×N brute force** | O(N) scan; f64 heap-vec, no SIMD | exact search over bytes (`iv_dp8`), not an approximate index: see the roadmap | **High** — the only path that scales *with the vault* |
 | 2 | **Tokenizer** (`ai_tokenize`) | 4.77 µs | a `str_builder` + alloc **per token**, per call | reuse a scratch arena; lowercase in place; intern stopwords | **High** — hot in concepts/tagger/rag-eval/consolidation |
 | 3 | **BM25 search** (`search_500_notes`) | 279 µs/200 docs | OR-match + rank-by-*count* (not real BM25); vec regrow | true BM25 (tf-idf) scoring + posting-list skip + pre-sized vecs | **Med** — sub-ms today; matters at 10³–10⁴ notes |
 | 4 | **f64-everywhere / value types** | systemic | no f32; structs are heap ptrs; `fncall` per hook | pack small structs; f32 lanes where precision allows | **Med** — systemic, moves every micro-op |
-| 5 | **UUID v4** | 522 ns | a `getrandom` syscall **per id** | buffer entropy (draw 4 KB, slice) | **Low** — not a bottleneck at note volumes |
+| 5 | **UUID v4** | 522 ns | a `getrandom` syscall **per id** | buffer entropy (draw 4 KB, slice): done in 1.2.3 | — |
 
 Bottom line: mneme 1.0.0 is **correct and complete, not yet fast** — exactly the right
 shape for a parity port. Items 1–2 are the first place to spend once the ML stack
-lands (the ANN index pairs naturally with real embeddings); the rest is incremental.
+lands (the vector scan needs real embeddings to check on); the rest is incremental.
 These are tracked as post-v1 optimization work, separate from the P2 feature backlog.

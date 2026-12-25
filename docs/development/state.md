@@ -5,6 +5,30 @@
 
 ## Version
 
+**1.4.0** — text in any script, HTML export on bayan, and a `mneme serve` that gives its memory back (2026-12-24).
+Toolchain `6.7.18` → **`6.7.24`**. The full list is in [`CHANGELOG.md`](../../CHANGELOG.md).
+- **Text** is split, lowercased and slugged by Unicode's classes, as in Rust, in one place (`src/core_text.cyr`). It was
+  ASCII in every copy, so `日本語` could not be found and made the file name `.md`. A slug of more than 224 bytes is
+  shortened to a name that can be written ([ADR 019](../adr/019-shorten-long-file-names.md)).
+- **HTML export** goes through `bayan_markdown_*` ([ADR 018](../adr/018-html-export-on-bayan.md)), compared with comrak
+  0.36.0 over 43 texts.
+- **PDF export** uses what bayan added since: a long word is broken, a TrueType font can be given, and bayan refuses to
+  write an errored document itself.
+- **`mneme serve`** handles each request in an allocation scope and resets it. 2,000 searches and 2,000 reads took the
+  1.3.0 process from 5.1 to 52.8 MB; it stays at about 3. Anything a tool keeps must be allocated outside the scope:
+  `mneme_search_engine_index_note` and `mneme_store_manager_open_vault` show how, and `tests/mcp_serve.tcyr` checks it.
+- **`MNEME_BIND`** can be any loopback address: the callback URL daimon gets follows it, and the `Host` check knows
+  `127.0.0.0/8`.
+- **MCP schemas** carry every argument with its type and description. daimon marks them as changed against its pins.
+- **Settings, dates and floats:** the functions for `mneme.toml` read and write the whole of it (no program calls them
+  yet), stored dates are read in UTC, and floats in JSON are written as serde_json writes them.
+- **Twelve hand-written sorts** became the library's stable one (`src/core_sort.cyr`).
+- **`--agnos` builds** (1.3.0 did not), and the aarch64 binary served requests under `qemu-aarch64`.
+- 63 files / 1,358 assertions became 66 / 1,813, no suite with fewer; `pdfcheck --strict` covers 17 fixtures, from 12.
+  About 140 one-line mutants of the new code were run. Those that no test caught were given one, but for three
+  that change nothing a caller can see: the id field of an index record, which nothing reads; how many bytes of
+  malformed UTF-8 are skipped at once; the size of the entropy pool.
+
 **1.3.0** — PDF export on `bayan_pdf_*` (2026-11-12). Toolchain unchanged at `6.7.18`. ADR
 [017](../adr/017-pdf-export-on-bayan.md).
 - **Kept:** mneme's markdown layer (`mneme_io_parse_markdown_blocks`, ADR 015) and its layout.
@@ -172,8 +196,8 @@ Rust preserved at `rust-old/` (the full original workspace) for parity reference
 
 ## Toolchain
 
-- **Cyrius pin**: `6.7.18` (in `cyrius.cyml [package].cyrius`)
-- **Vendored stdlib**: bayan `1.11.1`, patra `1.16.6`, sandhi `1.13.7`, sakshi `2.5.10`, sigil `3.13.15`. Refresh
+- **Cyrius pin**: `6.7.24` (in `cyrius.cyml [package].cyrius`)
+- **Vendored stdlib**: bayan `1.11.7`, patra `1.17.3`, sandhi `1.14.10`, sakshi `2.7.1`, sigil `3.14.9`. Refresh
   with `cyrius deps` (never `cyrius update`), then `cyrius deps --verify` against `cyrius.lock`.
   ⚠ `lib/hashmap_fast.cyr` and `lib/ws_server.cyr` are **not declared** in `[deps].stdlib` and nothing includes
   them, so `cyrius deps` never refreshes them. They are **kept on purpose** (decided at 1.1.5), so every pin bump
@@ -202,8 +226,8 @@ Rust preserved at `rust-old/` (the full original workspace) for parity reference
     `io_notion`'s directory import (`mneme_io_import_notion_export`) landed in
     1.2.2, so every `mneme-io` Rust test is now mirrored.
   - **M3 `mneme-search` — COMPLETE.** All 10 modules: query_dsl,
-    retrieval_optimizer, context_buffer, cross_vault, engine (inverted-index
-    BM25, built from scratch — no Tantivy analog), vector_store (brute-force
+    retrieval_optimizer, context_buffer, cross_vault, engine (an inverted index
+    of its own, ranked by matched words — no Tantivy analog), vector_store (brute-force
     cosine — no usearch analog), embedder, embedding_backend, semantic
     (RRF hybrid merge), semantic_engine. Live ONNX/HTTP `embed()` DEFERRED to
     the daimon/sandhi bridge (backlog); all config/dispatch/ranking is ported.
@@ -236,22 +260,20 @@ Rust preserved at `rust-old/` (the full original workspace) for parity reference
     PDF export. serde_json request bodies are hand-parsed (string/bool/array,
     with `\n`/`\t` unescaping); the daimon client / event bus stay deferred
     (daimon always reported unavailable → local-fallback paths).
-  - **`mneme-io/export_pdf` — COMPLETE (hand-rolled).** `io_export_pdf` is a real
-    PDF writer (catalog/pages/font objects + byte-accurate xref; markdown → text
-    blocks with word-wrap + pagination; strip-inline / block-parse / wrap-text
-    helpers). Backs the API `/export/pdf`. As of 1.1.2 the writer is gated by
+  - **`mneme-io/export_pdf` — COMPLETE.** `io_export_pdf` lays a note out
+    (markdown → text blocks with word-wrap + pagination; strip-inline /
+    block-parse / wrap-text helpers). Backs the API `/export/pdf`. As of 1.1.2 the writer is gated by
     bayan's strict validator (`scripts/pdfcheck.sh`) rather than by "starts with
     %PDF" — every xref offset, `/Length` and `/Size` is checked against the real
     bytes, which lenient viewers hide by rebuilding the table from a scan.
-    `bayan_pdf_*` has since landed (bayan 1.5.0): **mneme keeps its markdown
-    layer and migrates only the PDF primitives**, so the unterminated-fence fix
-    (ADR 015) stays mneme's.
+    Since 1.3.0 the PDF primitives are bayan's (`bayan_pdf_*`): **mneme keeps its
+    markdown layer**, so the unterminated-fence fix (ADR 015) stays mneme's.
   - **Network + terminal bridges — WIRED (no longer deferred).**
     - `net_http` — live HTTP over **`sandhi`** (works on AGNOS via sock_connect/
       send/recv). Remote embeddings (`search_embedding_backend`'s embed hook →
       OpenAI-compatible `POST {base}/v1/embeddings`, installed by an fnptr hook so
       the 7 config-test consumers stay HTTP-free) + the daimon REST client
-      (`/health`, `/v1/rag/query|ingest`). Request-build + response-parse are
+      (`/v1/health`, `/v1/rag/query|ingest`; nothing in the program calls it yet). Request-build + response-parse are
       unit-tested; the socket round-trip runs against a live daimon.
     - `ui_terminal` — real console render (ANSI clear+home over `sys_write` fd 1) +
       stdin key decoder (`sys_read` fd 0, arrow/ctrl escape sequences) + the event
@@ -259,8 +281,9 @@ Rust preserved at `rust-old/` (the full original workspace) for parity reference
       binary) that installs the embedding hook and runs the loop.
   - **Port complete.** The only bridged-out path is **local ONNX inference**
     (`build_local` → sovereign ML stack akshara/rosnet/rupantara), now a **P2
-    backlog** item that lands with the ML-AI stack as a whole. Remote embeddings
-    (daimon) cover the path meanwhile; the AI modules keep their local fallbacks.
+    backlog** item that lands with the ML-AI stack as a whole. A server with
+    `/v1/embeddings` can give the embeddings meanwhile, but no search asks for one yet
+    (`roadmap.md`, "Make semantic search work"). The AI modules keep their local fallbacks.
 
 Note: `search_semantic_engine`'s functions were renamed to the
 `mneme_search_semantic_engine_*` namespace (they previously shared
@@ -268,7 +291,7 @@ Note: `search_semantic_engine`'s functions were renamed to the
 
 ## Tests
 
-**63 `.tcyr` files, 1,358 assertions — all green.** The entire 21,014-LOC workspace is ported (core,
+**66 `.tcyr` files, 1,813 assertions — all green.** The entire 21,014-LOC workspace is ported (core,
 io incl. PDF, store, search, ai, mcp, full api HTTP surface, ui app), plus the
 mneme-ui `views`/`main` glue (`ui_render`, `ui_events`) and the **live network +
 terminal bridges** (`net_http` = sandhi HTTP to daimon + remote embeddings;
@@ -281,8 +304,9 @@ their pure request/response + hook wiring is unit-tested. Only local ONNX infere
 
 Direct (declared in `cyrius.cyml [deps].stdlib`): string, fmt, alloc, vec, str,
 hashmap, math, chrono, random, sha1, ct, keccak, thread, thread_local, slice,
-sigil, tagged, fnptr, bayan, patra, fs, syscalls, io, args, assert, **net, http,
-tls, ws, async, atomic, sandhi, fdlopen, dynlib, mmap, freelist, process, sakshi**.
+sigil, tagged, fnptr, bayan, bayan-pdf, unicode, float_text, sort, patra, fs, syscalls, io, args, net, http,
+tls, ws, async, atomic, sandhi, fdlopen, dynlib, mmap, freelist, process, sakshi. Tests add assert and bench
+(`[test] stdlib`).
 
 - Carves (explicit `include "lib/X.cyr"` in tests): `patra`, `bayan`, `sigil`
   (+ `ct`/`keccak`). `sandhi`/`net`/`tls`/`fnptr` auto-resolve from stdlib.
@@ -295,17 +319,11 @@ tls, ws, async, atomic, sandhi, fdlopen, dynlib, mmap, freelist, process, sakshi
 
 ## Next
 
-The port is complete, the 1.2.3 sweep is done, and PDF export is on bayan (1.3.0). What remains is sequenced in [`roadmap.md`](roadmap.md):
-- **1.3.x** finishes moving the document pipeline onto bayan: PDF moved in 1.3.0, and HTML export moves to
-  `bayan_markdown_*` (shipped in bayan 1.11.1) in 1.3.1.
-- **1.4.x** is the remaining parity polish and robustness, including the sweep's deferred items:
-  - Unicode text;
-  - titles over 255 bytes;
-  - a per-request arena and a shared secret for `mneme serve`;
-  - TUI raw mode;
-  - RFC 3339 parsing and graph layout.
-- **1.5.x** is performance.
-- **2.0.0** is the backlog: local ONNX inference and the dhancha GUI.
+The port is complete and the document exports are on bayan. What remains is in [`roadmap.md`](roadmap.md), in order:
+- **Semantic search, end to end**, is first: mneme has the parts, and none of it runs.
+- **After it:** ranking by BM25, exact vector search over bytes, and the parity polish that is left (graph layout,
+  Chinese and Japanese words, titles over 255 bytes, a shared secret for `mneme serve`, TUI raw mode).
+- **2.0.0** is the backlog: a local embedding model and the dhancha GUI.
 
 **PDF export is on bayan since 1.3.0** ([ADR 017](../adr/017-pdf-export-on-bayan.md)). Retired:
 - the font dict with no `/Encoding`, which turned `Résumé` into `RÃ©sumÃ©`;
@@ -313,8 +331,8 @@ The port is complete, the 1.2.3 sweep is done, and PDF export is on bayan (1.3.0
 - `_pdf_esc` deleting CR and LF;
 - the predicted `offset = 9` and the closed-form object numbers.
 
-What is left is bayan's: a word wider than the column still overflows (its gap 2), and text outside WinAnsi is
-exported as `?` (gap 3, no embedded fonts). Both are on the roadmap.
+Since 1.4.0 a word wider than the column is broken, and text outside WinAnsi is drawn when the caller gives a TrueType
+font for it (`mneme_io_pdf_options_with_font`); without one it is exported as `?`.
 
 The unclosed-fence diagnostic is surfaced since 1.3.0, through `mneme_io_pdf_warning()`,
 `mneme_io_pdf_batch_warnings()` and `/export/pdf`'s response warning.

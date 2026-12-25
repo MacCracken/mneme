@@ -1,7 +1,6 @@
 # mneme-ai — RAG pipeline (ported from rust-old/crates/mneme-ai/src/rag.rs)
 # ingest/query/stats bridge to daimon (DEFERRED). RagAnswer/SourceChunk serde is
-# pure — that's what the Rust tests exercise. f64 score fields serialize as raw
-# i64 bits (no test inspects the numeric value; only key presence).
+# pure — that's what the Rust tests exercise. Requires ai_rag_eval and the stdlib leaf float_text.
 
 # Append `s` JSON-escaped (RFC 8259 §7), without the surrounding quotes — the caller writes those.
 # 1.2.3: delegates to the stdlib's `str_builder_add_json_str`. This escaped only `"` and `\\`, so control bytes
@@ -27,33 +26,12 @@ fn mneme_ai_source_chunk_content(c): i64 { return load64(c); }
 fn mneme_ai_source_chunk_score(c): i64 { return load64(c + 8); }
 fn mneme_ai_source_chunk_note_id(c): i64 { return load64(c + 16); }
 fn mneme_ai_source_chunk_note_title(c): i64 { return load64(c + 24); }
-# an f64 as a JSON number the way serde_json writes one: shortest-looking decimal (up to 6 places, trailing
-# zeros trimmed — 0.85 -> "0.85"), or `null` for NaN/inf. 1.2.3: the score went out as its raw i64 BIT
-# PATTERN (0.85 -> 4605831338911806259).
-fn _rag_f64_json(sb, x): i64 {
-    if (((x >> 52) & 0x7FF) == 0x7FF) { str_builder_add_cstr(sb, "null"); return 0; }
-    var buf[64];
-    var len = fmt_float_buf(x, &buf, 6);
-    var has_e = 0;
-    var dot = 0 - 1;
-    var i = 0;
-    while (i < len) {
-        if (load8(&buf + i) == 101) { has_e = 1; }
-        if (load8(&buf + i) == 46) { dot = i; }
-        i = i + 1;
-    }
-    if (has_e == 0 && dot >= 0) {
-        while (len > dot + 2 && load8(&buf + len - 1) == 48) { len = len - 1; }   # keep one digit: "1.0"
-    }
-    str_builder_add(sb, str_new(&buf, len));
-    return 0;
-}
 fn mneme_ai_source_chunk_to_json(c): i64 {
     var sb = str_builder_new();
     str_builder_add_cstr(sb, "{\"content\":\"");
     _rag_add_escaped(sb, load64(c));
     str_builder_add_cstr(sb, "\",\"score\":");
-    _rag_f64_json(sb, load64(c + 8));
+    fmt_float_serde(sb, load64(c + 8));
     str_builder_add_cstr(sb, ",\"note_id\":");
     if (load64(c + 16) != 0) { str_builder_putc(sb, 34); str_builder_add(sb, mneme_core_uuid_to_hex(load64(c + 16))); str_builder_putc(sb, 34); }
     else { str_builder_add_cstr(sb, "null"); }
@@ -99,13 +77,13 @@ fn mneme_ai_rag_answer_to_json(a): i64 {
     if (load64(a + 32) != 0) {
         var ev = load64(a + 32);
         str_builder_add_cstr(sb, ",\"eval\":{\"faithfulness\":");
-        str_builder_add_int(sb, mneme_ai_rag_eval_scores_faithfulness(ev));
+        fmt_float_serde(sb, mneme_ai_rag_eval_scores_faithfulness(ev));   # 1.4.0: these four went out as raw f64 bits
         str_builder_add_cstr(sb, ",\"answer_relevance\":");
-        str_builder_add_int(sb, mneme_ai_rag_eval_scores_answer_relevance(ev));
+        fmt_float_serde(sb, mneme_ai_rag_eval_scores_answer_relevance(ev));
         str_builder_add_cstr(sb, ",\"chunk_utilization\":");
-        str_builder_add_int(sb, mneme_ai_rag_eval_scores_chunk_utilization(ev));
+        fmt_float_serde(sb, mneme_ai_rag_eval_scores_chunk_utilization(ev));
         str_builder_add_cstr(sb, ",\"overall\":");
-        str_builder_add_int(sb, mneme_ai_rag_eval_scores_overall(ev));
+        fmt_float_serde(sb, mneme_ai_rag_eval_scores_overall(ev));
         str_builder_add_cstr(sb, "}");
     }
     str_builder_add_cstr(sb, "}");

@@ -18,8 +18,11 @@ fn mneme_search_engine_index_vault(engine, vault): i64 {
     var files = load64(vault + 8);
     var notes = mneme_store_vault_list_notes(vault, mneme_store_vault_count_notes(vault), 0);
     var indexed = 0;
+    # 1.4.0: each note is read and tokenized in a scope that is reset for the next one; the index copies what it keeps
+    var scope = arena_allocator_growable(65536);
     var i = 0;
     while (i < vec_len(notes)) {
+        var opened = alloc_push(scope);
         var note = vec_get(notes, i);
         var doc = mneme_store_filestore_read_note(files, mneme_core_note_path(note));
         if (doc != 0) {
@@ -28,6 +31,7 @@ fn mneme_search_engine_index_vault(engine, vault): i64 {
             mneme_search_engine_index_note(engine, mneme_core_note_id(note), mneme_core_note_title(note), body, tags, mneme_core_note_path(note));
             indexed = indexed + 1;
         }
+        if (opened == 0) { alloc_pop(); reset_via(scope); }
         i = i + 1;
     }
     return indexed;

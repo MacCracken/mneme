@@ -1,7 +1,6 @@
 # mneme-io — HTML export (ported from rust-old/crates/mneme-io/src/export_html.rs)
-# comrak markdown_to_html → a hand-rolled markdown SUBSET (per the markdown decision):
-# headings, paragraphs, lists, and inline **bold**/*italic*/`code`/[links]. Writes a
-# static site (index + per-note pages + css). Async #[tokio::test]s → sync.
+# comrak markdown_to_html → bayan_markdown_* (ADR 018). Writes a static site (index + per-note pages + css).
+# Async #[tokio::test]s → sync. Requires (include first): lib/bayan.cyr.
 
 var _EH_CSS = "body{font-family:system-ui,sans-serif;max-width:960px;margin:0 auto;padding:2rem}";
 
@@ -19,17 +18,6 @@ fn _eh_mkdir_p(dir: Str): i64 {
 fn _eh_write(dir: Str, name: Str, content: Str): i64 {
     return file_write_all(_eh_cstr(path_join(dir, name)), str_data(content), str_len(content));
 }
-fn _md_find1(d, start, n, ch): i64 {
-    var i = start;
-    while (i < n) { if (load8(d + i) == ch) { return i; } i = i + 1; }
-    return 0 - 1;
-}
-fn _md_find2(d, start, n, a, b): i64 {
-    var i = start;
-    while (i + 1 < n) { if (load8(d + i) == a && load8(d + i + 1) == b) { return i; } i = i + 1; }
-    return 0 - 1;
-}
-
 # ExportOptions (24): [site_title@0, include_tags@8, include_backlinks@16]
 fn mneme_io_export_options_default(): i64 {
     var o = alloc(24);
@@ -72,146 +60,22 @@ fn mneme_io_html_escape(s: Str): i64 {
     return str_builder_build(sb);
 }
 
-# inline markdown -> HTML (**bold**, *italic*, `code`, [text](url))
-# 1.2.3: text is HTML-escaped and link targets are filtered, as comrak (rust-old's renderer) does by default.
-# The hand-rolled renderer wrote text, code spans and hrefs RAW: `a <!-- b` hid the rest of the page, `<script>`
-# ran, and `[x](u" onclick="..)` broke out of the href attribute.
-fn _md_putc_esc(sb, c): i64 {
-    if (c == 38) { str_builder_add_cstr(sb, "&amp;"); }
-    elif (c == 60) { str_builder_add_cstr(sb, "&lt;"); }
-    elif (c == 62) { str_builder_add_cstr(sb, "&gt;"); }
-    elif (c == 34) { str_builder_add_cstr(sb, "&quot;"); }
-    else { str_builder_putc(sb, c); }
-    return 0;
-}
-# does `url` (leading spaces skipped) start with `scheme` (lowercase, with its ':'), ignoring case?
-fn _md_has_scheme(url: Str, scheme): i64 {
-    var n = str_len(url);
-    var d = str_data(url);
-    var i = 0;
-    while (i < n && (load8(d + i) == 32 || load8(d + i) == 9)) { i = i + 1; }
-    var k = strlen(scheme);
-    if (i + k > n) { return 0; }
-    var j = 0;
-    while (j < k) {
-        var c = load8(d + i + j);
-        if (c >= 65 && c <= 90) { c = c + 32; }
-        if (c != load8(scheme + j)) { return 0; }
-        j = j + 1;
-    }
-    return 1;
-}
-# comrak's unsafe-URL rule: javascript:, vbscript:, file: and data: (except data:image/png|gif|jpeg|webp) become
-# an empty href. Whatever passes is attribute-escaped.
-fn _md_href(sb, url: Str): i64 {
-    if (_md_has_scheme(url, "javascript:") == 1 || _md_has_scheme(url, "vbscript:") == 1 || _md_has_scheme(url, "file:") == 1) { return 0; }
-    if (_md_has_scheme(url, "data:") == 1) {
-        if (_md_has_scheme(url, "data:image/png") == 0 && _md_has_scheme(url, "data:image/gif") == 0 && _md_has_scheme(url, "data:image/jpeg") == 0 && _md_has_scheme(url, "data:image/webp") == 0) { return 0; }
-    }
-    str_builder_add(sb, mneme_io_html_escape(url));
-    return 0;
-}
-fn _md_inline(s: Str): i64 {
-    var sb = str_builder_new();
-    var n = str_len(s);
-    var d = str_data(s);
-    var i = 0;
-    while (i < n) {
-        var c = load8(d + i);
-        if (c == 42 && i + 1 < n && load8(d + i + 1) == 42) {
-            var close = _md_find2(d, i + 2, n, 42, 42);
-            if (close >= 0) {
-                str_builder_add_cstr(sb, "<strong>");
-                str_builder_add(sb, mneme_io_html_escape(str_substr(s, i + 2, close)));
-                str_builder_add_cstr(sb, "</strong>");
-                i = close + 2;
-            } else { _md_putc_esc(sb, c); i = i + 1; }
-        } elif (c == 42) {
-            var e1 = _md_find1(d, i + 1, n, 42);
-            if (e1 >= 0) {
-                str_builder_add_cstr(sb, "<em>");
-                str_builder_add(sb, mneme_io_html_escape(str_substr(s, i + 1, e1)));
-                str_builder_add_cstr(sb, "</em>");
-                i = e1 + 1;
-            } else { _md_putc_esc(sb, c); i = i + 1; }
-        } elif (c == 96) {
-            var e2 = _md_find1(d, i + 1, n, 96);
-            if (e2 >= 0) {
-                str_builder_add_cstr(sb, "<code>");
-                str_builder_add(sb, mneme_io_html_escape(str_substr(s, i + 1, e2)));
-                str_builder_add_cstr(sb, "</code>");
-                i = e2 + 1;
-            } else { _md_putc_esc(sb, c); i = i + 1; }
-        } elif (c == 91) {
-            var rb = _md_find1(d, i + 1, n, 93);
-            var done = 0;
-            if (rb >= 0 && rb + 1 < n && load8(d + rb + 1) == 40) {
-                var rp = _md_find1(d, rb + 2, n, 41);
-                if (rp >= 0) {
-                    str_builder_add_cstr(sb, "<a href=\"");
-                    _md_href(sb, str_substr(s, rb + 2, rp));
-                    str_builder_add_cstr(sb, "\">");
-                    str_builder_add(sb, mneme_io_html_escape(str_substr(s, i + 1, rb)));
-                    str_builder_add_cstr(sb, "</a>");
-                    i = rp + 1;
-                    done = 1;
-                }
-            }
-            if (done == 0) { _md_putc_esc(sb, c); i = i + 1; }
-        } else { _md_putc_esc(sb, c); i = i + 1; }
-    }
-    return str_builder_build(sb);
-}
-fn _md_render_block(sb, block: Str): i64 {
-    var n = str_len(block);
-    var d = str_data(block);
-    if (n >= 4 && load8(d) == 35 && load8(d + 1) == 35 && load8(d + 2) == 35 && load8(d + 3) == 32) {
-        str_builder_add_cstr(sb, "<h3>"); str_builder_add(sb, _md_inline(str_substr(block, 4, n))); str_builder_add_cstr(sb, "</h3>");
-    } elif (n >= 3 && load8(d) == 35 && load8(d + 1) == 35 && load8(d + 2) == 32) {
-        str_builder_add_cstr(sb, "<h2>"); str_builder_add(sb, _md_inline(str_substr(block, 3, n))); str_builder_add_cstr(sb, "</h2>");
-    } elif (n >= 2 && load8(d) == 35 && load8(d + 1) == 32) {
-        str_builder_add_cstr(sb, "<h1>"); str_builder_add(sb, _md_inline(str_substr(block, 2, n))); str_builder_add_cstr(sb, "</h1>");
-    } elif (n >= 2 && load8(d) == 45 && load8(d + 1) == 32) {
-        str_builder_add_cstr(sb, "<ul>");
-        var start = 0;
-        var i = 0;
-        while (i <= n) {
-            var isend = 0;
-            if (i == n) { isend = 1; } elif (load8(d + i) == 10) { isend = 1; }
-            if (isend == 1) {
-                var line = str_trim(str_substr(block, start, i));
-                if (str_len(line) >= 2 && load8(str_data(line)) == 45) {
-                    str_builder_add_cstr(sb, "<li>");
-                    str_builder_add(sb, _md_inline(str_substr(line, 2, str_len(line))));
-                    str_builder_add_cstr(sb, "</li>");
-                }
-                start = i + 1;
-            }
-            i = i + 1;
-        }
-        str_builder_add_cstr(sb, "</ul>");
-    } else {
-        str_builder_add_cstr(sb, "<p>"); str_builder_add(sb, _md_inline(block)); str_builder_add_cstr(sb, "</p>");
-    }
-    return 0;
-}
-# markdown -> HTML (blocks separated by blank lines)
+# Markdown -> HTML through bayan: CommonMark with tables, task lists, strikethrough and bare links, the extensions
+# rust-old switched on in comrak. Raw HTML is text and an unsafe link target is written empty. What differs from
+# comrak is in ADR 018.
+#
+# bayan refuses a note nested more than 128 deep (and one it has no memory for). Such a note is exported as its
+# source, escaped, in a <pre>: nothing of it is lost, and no other note's export fails with it.
 fn mneme_io_markdown_to_html(md: Str): i64 {
-    var sb = str_builder_new();
-    var n = str_len(md);
-    var d = str_data(md);
-    var start = 0;
-    var i = 0;
-    while (i < n) {
-        if (i + 1 < n && load8(d + i) == 10 && load8(d + i + 1) == 10) {
-            var block = str_trim(str_substr(md, start, i));
-            if (str_len(block) > 0) { _md_render_block(sb, block); }
-            i = i + 2;
-            start = i;
-        } else { i = i + 1; }
+    var root = bayan_markdown_parse_ext(md, MD_EXT_GFM);
+    if (root != 0) {
+        var html = bayan_markdown_to_html(root);
+        if (html != 0) { return html; }
     }
-    var last = str_trim(str_substr(md, start, n));
-    if (str_len(last) > 0) { _md_render_block(sb, last); }
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "<pre>");
+    str_builder_add(sb, mneme_io_html_escape(md));
+    str_builder_add_cstr(sb, "</pre>\n");
     return str_builder_build(sb);
 }
 
@@ -254,7 +118,7 @@ fn _eh_render_note(note, opts): i64 {
         var t = 0;
         while (t < vec_len(tags)) {
             str_builder_add_cstr(sb, "<li class=\"tag\">#");
-            str_builder_add(sb, vec_get(tags, t));
+            str_builder_add(sb, mneme_io_html_escape(vec_get(tags, t)));   # a tag is note text too (ADR 018)
             str_builder_add_cstr(sb, "</li>");
             t = t + 1;
         }

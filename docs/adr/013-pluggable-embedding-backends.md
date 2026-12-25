@@ -3,6 +3,10 @@
 **Status:** Accepted
 **Date:** 2026-03-15
 
+**Note (2026-12-24):** the local backend described here has never worked in the Cyrius version:
+`mneme_search_build_local` always returns none. The remote one is written and nothing calls it yet. In AGNOS the server
+is hoosh.
+
 ## Context
 
 Mneme bundles an ONNX model (all-MiniLM-L6-v2, 384-dim) for local embeddings. This works offline but cannot leverage GPU acceleration or alternative models. The AGNOS ecosystem includes Synapse (LLM controller) which can serve embeddings via its REST API, and users may also have Ollama or OpenAI API access.

@@ -16,13 +16,23 @@ include "src/store_registry.cyr"
 include "src/store_vault.cyr"
 include "src/store_manager.cyr"
 
+# remove any files an earlier run left under `root`, so each vault below is empty. Until 1.4.0 this suite kept them, so
+# an earlier run could fail a later one.
+fn _wipe(root: Str): i64 {
+    var files = vec_new();
+    dir_walk(root, files);
+    for (var i = 0; i < vec_len(files); i = i + 1) { xunlink(str_cstr(vec_get(files, i))); }
+    return 0;
+}
 var _mvn = 0;
 fn _vault_dir(): i64 {
     _mvn = _mvn + 1;
     var pb = str_builder_new();
     str_builder_add_cstr(pb, "/tmp/mneme_mv");
     str_builder_add_int(pb, _mvn);
-    return str_builder_build(pb);
+    var root = str_builder_build(pb);
+    _wipe(root);
+    return root;
 }
 fn _fresh_mgr(): i64 { return mneme_store_manager_single(_vault_dir()); }
 
@@ -51,6 +61,10 @@ fn main() {
     mneme_store_manager_switch_vault(m4, sid4);
     assert_eq(mneme_core_uuid_eq(mneme_store_manager_active_id(m4), sid4), 1, "active is second");
     assert(str_eq(mneme_core_vault_info_name(mneme_store_openvault_info(mneme_store_manager_active(m4))), str_from("second")), "active name second");
+    var borrowed = mneme_core_uuid_parse(mneme_core_uuid_to_string(sid4));
+    mneme_store_manager_switch_vault(m4, borrowed);
+    memset(borrowed, 0, 16);
+    assert_eq(mneme_core_uuid_eq(mneme_store_manager_active_id(m4), sid4), 1, "the active id is the vault's own, not the caller's");
 
     # close_vault_switches_active
     var m5 = _fresh_mgr();
@@ -111,4 +125,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

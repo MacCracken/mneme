@@ -67,8 +67,29 @@ fn main() {
     var rep = mneme_ai_temporal_report_new(5, mneme_ai_date_range_new(str_from("2026-01-01"), str_from("2026-03-13")), vec_new(), vec_new(), str_from("2026-02"), 150);
     assert_eq(str_index_of_cstr(mneme_ai_temporal_report_to_json(rep), "2026-02") >= 0, 1, "json contains 2026-02");
 
+    # months in order whatever order the notes come in, and the most frequent concept first
+    var no = vec_new();
+    vec_push(no, _mk("C", "cherry cherry apple apple", 2026, 3, 1));
+    vec_push(no, _mk("A", "apple apple banana banana banana", 2025, 11, 1));
+    vec_push(no, _mk("B", "cherry cherry apple apple", 2026, 1, 1));
+    var ro = mneme_ai_analyze_temporal(no);
+    var act = mneme_ai_temporal_report_activity(ro);
+    assert_eq(vec_len(act), 3, "three months");
+    assert_streq(str_cstr(mneme_ai_period_activity_period(vec_get(act, 0))), "2025-11", "the earliest first");
+    assert_streq(str_cstr(mneme_ai_period_activity_period(vec_get(act, 1))), "2026-01", "then the next");
+    assert_streq(str_cstr(mneme_ai_period_activity_period(vec_get(act, 2))), "2026-03", "and the last");
+    var tr = mneme_ai_temporal_report_trends(ro);
+    assert_eq(vec_len(tr), 3, "three concepts");
+    assert_streq(str_cstr(mneme_ai_concept_trend_term(vec_get(tr, 0))), "apple", "six of apple");
+    assert_streq(str_cstr(mneme_ai_concept_trend_term(vec_get(tr, 1))), "cherry", "four of cherry");
+    assert_streq(str_cstr(mneme_ai_concept_trend_term(vec_get(tr, 2))), "banana", "three of banana");
+    var ob = mneme_ai_concept_trend_occurrences(vec_get(tr, 1));
+    assert_streq(str_cstr(load64(vec_get(ob, 0))), "2025-11", "a concept's months are in order too");
+    assert_eq(load64(vec_get(ob, 0) + 8), 0, "none in the first");
+    assert_eq(load64(vec_get(ob, 2) + 8), 2, "two in the last");
+
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

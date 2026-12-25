@@ -1,5 +1,5 @@
 # mneme benchmarks — the hot paths of the ported subsystems (uuid, tokenization,
-# vector distance, full-text BM25 search). Run: cyrius bench benches/mneme_bench.bcyr
+# vector distance, full-text search). Run: cyrius bench benches/mneme_bench.bcyr
 include "src/core_uuid.cyr"
 include "src/ai_concepts.cyr"
 include "src/ai_clustering.cyr"
@@ -43,7 +43,7 @@ fn main(): i64 {
     bench_batch_stop(b3, 1000000);
     bench_report(b3);
 
-    # full-text BM25 search over a small index
+    # full-text search over a small index (the name below is older than the ranking: it is not BM25)
     var eng = mneme_search_engine_in_memory();
     var j = 0;
     while (j < 200) {
@@ -64,4 +64,4 @@ fn main(): i64 {
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);

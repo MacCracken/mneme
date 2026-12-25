@@ -1,4 +1,5 @@
 # mneme-io HTML export tests — ported 1:1 from rust-old/crates/mneme-io/src/export_html.rs.
+include "lib/bayan.cyr"
 include "src/io_export_html.cyr"
 
 var _ehn = 0;
@@ -14,6 +15,11 @@ fn _read(path: Str): i64 {
     var n = file_read_all(_eh_cstr(path), buf, 262144);
     if (n < 0) { n = 0; }
     return str_new(buf, n);
+}
+
+# `md` converts to exactly `want`
+fn _html(md, want, what): i64 {
+    return assert_streq(str_cstr(mneme_io_markdown_to_html(str_from(md))), want, what);
 }
 
 fn main() {
@@ -59,6 +65,42 @@ fn main() {
     var h4 = mneme_io_markdown_to_html(str_from("[ok](https://example.com/a?b=1&c=2)"));
     assert_eq(str_index_of_cstr(h4, "href=\"https://example.com/a?b=1&amp;c=2\"") >= 0, 1, "a normal link survives, attribute-escaped");
     assert_eq(str_index_of_cstr(mneme_io_markdown_to_html(str_from("use `<b>` here")), "<code>&lt;b&gt;</code>") >= 0, 1, "code spans are escaped");
+
+    # --- 1.4.0: bayan's Markdown (ADR 018). Every expected value below is what rust-old's renderer writes for the same
+    # text (comrak 0.36.0, the version in rust-old/Cargo.lock, with the four extensions rust-old sets). ---
+    _html("- one\n- two\n  - nested\n* star", "<ul>\n<li>one</li>\n<li>two\n<ul>\n<li>nested</li>\n</ul>\n</li>\n</ul>\n<ul>\n<li>star</li>\n</ul>\n", "a nested list, and a new list where the marker changes");
+    _html("3. three\n4. four", "<ol start=\"3\">\n<li>three</li>\n<li>four</li>\n</ol>\n", "a numbered list keeps its first number");
+    _html("#### Four", "<h4>Four</h4>\n", "headings below level three");
+    _html("# One\ntext", "<h1>One</h1>\n<p>text</p>\n", "a heading ends at its line");
+    _html("```rust\nlet x = 1 < 2;\n\nend\n```", "<pre><code class=\"language-rust\">let x = 1 &lt; 2;\n\nend\n</code></pre>\n", "a code block, with a blank line in it");
+    _html("> quote\n> more\n\n---", "<blockquote>\n<p>quote\nmore</p>\n</blockquote>\n<hr />\n", "a quotation and a rule");
+    _html("| a | b |\n|---|:-:|\n| 1 | 2 |", "<table>\n<thead>\n<tr>\n<th>a</th>\n<th align=\"center\">b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n<td align=\"center\">2</td>\n</tr>\n</tbody>\n</table>\n", "a table");
+    _html("~~gone~~", "<p><del>gone</del></p>\n", "struck text");
+    _html("see https://example.com/x", "<p>see <a href=\"https://example.com/x\">https://example.com/x</a></p>\n", "a bare address becomes a link");
+    _html("**bold *nested* text**", "<p><strong>bold <em>nested</em> text</strong></p>\n", "emphasis inside emphasis");
+    _html("![alt](img.png \"t\")", "<p><img src=\"img.png\" alt=\"alt\" title=\"t\" /></p>\n", "an image");
+    _html("[f](file:///etc/passwd)", "<p><a href=\"\">f</a></p>\n", "a file: link target is written empty");
+    _html("", "", "an empty note");
+    # The two places where the output is not comrak's (ADR 018): raw HTML is shown, not left out, and the order of a
+    # check box's attributes.
+    _html("<div>\nraw\n</div>", "<p>&lt;div&gt;\nraw\n&lt;/div&gt;</p>\n", "raw HTML is text");
+    _html("- [ ] todo\n- [x] done", "<ul>\n<li><input disabled=\"\" type=\"checkbox\"> todo</li>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> done</li>\n</ul>\n", "a task list");
+    # a note nested deeper than bayan allows is exported as its source, not lost
+    var deep = str_builder_new();
+    for (var q = 0; q < 200; q = q + 1) { str_builder_add_cstr(deep, "> "); }
+    str_builder_add_cstr(deep, "<core>");
+    var dh = mneme_io_markdown_to_html(str_builder_build(deep));
+    assert(str_starts_with(dh, str_from("<pre>&gt; &gt; ")), "a note nested too deeply is its escaped source");
+    assert(str_ends_with(dh, str_from("&lt;core&gt;</pre>\n")), "to its end");
+    # a tag is escaped like every other text of the note
+    var td = _fresh_dir();
+    var tnotes = vec_new();
+    var ttags = vec_new();
+    vec_push(ttags, str_from("a<script>b"));
+    vec_push(tnotes, mneme_io_export_note_new(str_from("T"), str_from("t"), str_from("x"), ttags, vec_new()));
+    assert_eq(mneme_io_export_to_html(tnotes, td, mneme_io_export_options_default()), 2, "the tagged note is exported");
+    assert(str_contains(_read(path_join(td, str_from("t.html"))), str_from("<li class=\"tag\">#a&lt;script&gt;b</li>")), "its tag is escaped");
+
     # a failed write is reported (it returned the count regardless)
     var fails = mneme_io_export_to_html(vec_new(), str_from("/proc/mneme-cannot-write-here"), mneme_io_export_options_default());
     assert_eq(fails < 0, 1, "export into an unwritable dir returns a negative errno");
@@ -69,4 +111,4 @@ fn _v1_tags(): i64 { var v = vec_new(); vec_push(v, str_from("test")); return v;
 fn _v1_back(): i64 { var v = vec_new(); vec_push(v, str_from("First Note")); return v; }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

@@ -1,5 +1,9 @@
 # Mneme API Reference
 
+> The routes are ported (`src/api_server.cyr`) and answered in process; no program serves them on a socket yet. What a
+> route here says about a local embedding model, or about daimon, is the Rust version's: the Cyrius version has no
+> local model and asks daimon nothing. `mneme serve` is the MCP endpoint, a different interface.
+
 Base URL: `http://127.0.0.1:3838`
 
 ## Health

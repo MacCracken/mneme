@@ -1,0 +1,89 @@
+# mneme-core — the shared orderings of record lists (1.4.0). mneme-only: rust-old calls slice::sort_by, whose rule
+# (descending, records with equal keys keep their order) is what is pinned here.
+include "src/core_sort.cyr"
+
+# record (24): [key@0, name@8 (cstr), key2@16]
+fn _rec(key, name, key2): i64 {
+    var r = alloc(24);
+    store64(r, key);
+    store64(r + 8, name);
+    store64(r + 16, key2);
+    return r;
+}
+# the names in `v`, joined
+fn _names(v): i64 {
+    var sb = str_builder_new();
+    for (var i = 0; i < vec_len(v); i = i + 1) { str_builder_add_cstr(sb, load64(vec_get(v, i) + 8)); }
+    return str_cstr(str_builder_build(sb));
+}
+
+fn main(): i64 {
+    alloc_init();
+    test_group("core_sort");
+
+    var f = vec_new();
+    vec_push(f, _rec(0.25, "a", 9.0));
+    vec_push(f, _rec(0.5, "b", 1.0));
+    vec_push(f, _rec(0.0 - 3.0, "c", 5.0));
+    vec_push(f, _rec(0.5, "d", 5.0));
+    vec_push(f, _rec(0.0, "e", 7.0));
+    vec_push(f, _rec(0.25, "f", 5.0));
+    mneme_core_sort_f64_desc(f, 0);
+    assert_streq(_names(f), "bdafec", "f64: the greatest first, below zero last, equal ones in their order");
+    mneme_core_sort_f64_desc(f, 16);
+    assert_streq(_names(f), "aedfcb", "f64: by another field, again keeping the order it found");
+
+    var n = vec_new();
+    vec_push(n, _rec(3, "a", 0));
+    vec_push(n, _rec(0 - 7, "b", 0));
+    vec_push(n, _rec(3, "c", 0));
+    vec_push(n, _rec(1000, "d", 0));
+    vec_push(n, _rec(0, "e", 0));
+    mneme_core_sort_int_desc(n, 0);
+    assert_streq(_names(n), "daceb", "integers: the same rule");
+
+    # the answer for each pair, which the sort is free to ask either way round
+    var hi = _rec(5, "", 5.0);
+    var lo = _rec(4, "", 4.0);
+    assert_eq(_csort_int_desc(0, hi, lo), 0 - 1, "integers: the greater goes before");
+    assert_eq(_csort_int_desc(0, lo, hi), 1, "the smaller after");
+    assert_eq(_csort_int_desc(0, lo, lo), 0, "and equal ones tie");
+    assert_eq(_csort_f64_desc(16, hi, lo), 0 - 1, "f64: the greater goes before");
+    assert_eq(_csort_f64_desc(16, lo, hi), 1, "the smaller after");
+    assert_eq(_csort_f64_desc(16, hi, hi), 0, "and equal ones tie");
+
+    # lists of none and one
+    var none = vec_new();
+    mneme_core_sort_f64_desc(none, 0);
+    mneme_core_sort_int_desc(none, 0);
+    assert_eq(vec_len(none), 0, "an empty list stays empty");
+    vec_push(none, _rec(1, "x", 0));
+    mneme_core_sort_int_desc(none, 0);
+    assert_streq(_names(none), "x", "a list of one is itself");
+
+    # 5,000 records with 100 different keys: every one there once, in order, and equal keys as they came
+    var big = vec_new();
+    var seed = 12345;
+    for (var i = 0; i < 5000; i = i + 1) {
+        seed = (seed * 1103515245 + 12345) & 2147483647;
+        vec_push(big, _rec((seed >> 8) % 100, "", i));
+    }
+    mneme_core_sort_int_desc(big, 0);
+    var wrong = 0;
+    var sum = 0;
+    for (var j = 0; j < vec_len(big); j = j + 1) {
+        var r = vec_get(big, j);
+        sum = sum + load64(r + 16);
+        if (j > 0) {
+            var p = vec_get(big, j - 1);
+            if (load64(p) < load64(r)) { wrong = wrong + 1; }
+            if (load64(p) == load64(r) && load64(p + 16) > load64(r + 16)) { wrong = wrong + 1; }
+        }
+    }
+    assert_eq(wrong, 0, "5,000 records: no pair out of order");
+    assert_eq(sum, 12497500, "and none lost or doubled");
+    return assert_summary();
+}
+
+var exit_code = main();
+syscall(SYS_EXIT, exit_code);

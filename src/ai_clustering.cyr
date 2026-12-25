@@ -1,8 +1,8 @@
 # mneme-ai — schema clustering (ported from rust-old/crates/mneme-ai/src/clustering.rs)
 # Deterministic (RNG-free) K-means++ + Lloyd's iteration. Rust stores embeddings
-# as Vec<f32> and casts to f64 for distances/centroids; we use f64 throughout
-# (Cyrius has no f32) — the tested behavior (cluster sizes, inertia ordering) is
-# invariant to that. Embeddings are vec<f64 bits>.
+# as Vec<f32> and casts to f64 for distances/centroids; we use f64 throughout.
+# The tested behavior (cluster sizes, inertia ordering) is invariant to that.
+# Embeddings are vec<f64 bits>.
 
 # NoteEmbedding (24): [id@0, title@8, embedding@16(vec<f64>)]
 fn mneme_ai_note_embedding_new(id, title, embedding): i64 {

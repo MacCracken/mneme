@@ -31,6 +31,8 @@ fn main() {
     assert_eq(str_index_of_cstr(j2, "answer_relevance") >= 0, 1, "eval has answer_relevance");
     assert_eq(str_index_of_cstr(j2, "chunk_utilization") >= 0, 1, "eval has chunk_utilization");
     assert_eq(str_index_of_cstr(j2, "overall") >= 0, 1, "eval has overall");
+    # 1.4.0: as numbers; the four went out as their raw bits
+    assert(str_index_of_cstr(j2, "\"eval\":{\"faithfulness\":0.9,\"answer_relevance\":0.8,\"chunk_utilization\":0.7,\"overall\":0.83}") >= 0, "eval numbers");
 
     # source_chunk_without_note (note_id/title None → "null")
     var c3 = mneme_ai_source_chunk_new(str_from("data"), f64_parse("0.5"), 0, 0);
@@ -46,4 +48,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

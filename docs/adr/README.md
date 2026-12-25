@@ -38,3 +38,5 @@ Decisions about mneme — what we chose, the context, and the consequences we ac
 | [015](015-unterminated-code-fence.md) | Flush an unterminated code fence instead of dropping it |
 | [016](016-confine-note-paths-and-bind-loopback.md) | Confine note paths to the vault, and serve on loopback by default |
 | [017](017-pdf-export-on-bayan.md) | PDF export on bayan_pdf: measured wrapping, WinAnsi text, no silent deletions |
+| [018](018-html-export-on-bayan.md) | HTML export on bayan's Markdown |
+| [019](019-shorten-long-file-names.md) | Shorten the file name of a long title |

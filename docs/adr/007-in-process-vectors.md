@@ -1,7 +1,12 @@
 # ADR-007: In-Process Vector Store
 
 ## Status
-Accepted
+Accepted for the Rust version, kept in `rust-old/`.
+
+**Note (2026-12-24):** the Cyrius version has the vector store (exact cosine, not usearch) and no local embedder.
+`mneme_search_embedder_open` and `mneme_search_build_local` always answer that there is no model, so nothing here works
+without an embeddings server, and nothing asks one yet. Which model, and who runs it, is on the
+[roadmap](../development/roadmap.md).
 
 ## Context
 

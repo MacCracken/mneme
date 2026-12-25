@@ -1,0 +1,23 @@
+# mneme-core — stable orderings of a vec of records by one field, over the stdlib's lib/sort.cyr (a merge sort;
+# records with equal keys keep their order, as in Rust's sort_by). Requires the stdlib leaf `sort`.
+# 1.4.0: each caller had its own bubble or insertion sort.
+
+fn _csort_f64_desc(off, a, b): i64 {
+    if (f64_gt(load64(a + off), load64(b + off)) == 1) { return 0 - 1; }
+    if (f64_gt(load64(b + off), load64(a + off)) == 1) { return 1; }
+    return 0;
+}
+fn _csort_int_desc(off, a, b): i64 {
+    if (load64(a + off) > load64(b + off)) { return 0 - 1; }
+    if (load64(b + off) > load64(a + off)) { return 1; }
+    return 0;
+}
+fn _csort_words(v, cmp, ctx): i64 {
+    var n = vec_len(v);
+    if (n < 2) { return 0; }
+    return sort_stable_words(load64(v), n, alloc(n * 8), cmp, ctx);
+}
+# the records with the greatest f64 at byte `off` first
+fn mneme_core_sort_f64_desc(v, off): i64 { return _csort_words(v, &_csort_f64_desc, off); }
+# the records with the greatest i64 at byte `off` first
+fn mneme_core_sort_int_desc(v, off): i64 { return _csort_words(v, &_csort_int_desc, off); }

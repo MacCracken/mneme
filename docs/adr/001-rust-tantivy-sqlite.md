@@ -1,7 +1,11 @@
 # ADR-001: Rust + Tantivy + SQLite
 
 ## Status
-Accepted
+Accepted for the Rust version, kept in `rust-old/`. The Cyrius version (1.0.0, 2026-07-09) uses its own inverted index
+in place of Tantivy and patra in place of SQLite.
+
+**Note (2026-12-24):** daimon 2.5.6 serves no `/v1/vectors/*`. Embeddings come from a server with `/v1/embeddings`;
+hoosh is the one in AGNOS. Search by meaning does not run yet: see the [roadmap](../development/roadmap.md).
 
 ## Context
 

@@ -43,6 +43,11 @@ fn _has_str(v, cstr): i64 {
     return 0;
 }
 
+fn _packed_today(): i64 {
+    var f = epoch_to_date(clock_epoch_secs());
+    return load64(f) * 10000 + load64(f + 8) * 100 + load64(f + 16);
+}
+
 fn main() {
     alloc_init();
     test_group("store_db");
@@ -181,6 +186,63 @@ fn main() {
     assert_eq(mneme_core_note_trust_override_has(f17), 1, "trust has");
     assert_eq(mneme_core_note_trust_override_val(f17), f64_parse("0.5"), "trust val 0.5");
 
+    # 1.4.0: no query keeps patra's result set. The freelist counts its live blocks only while it poisons, and a freed
+    # block is then overwritten, so a string that still pointed into a result would read as garbage too.
+    fl_poison_enable();
+    var dbf = _reset_db();
+    var fa = _sample_note();
+    var fb = _sample_note();
+    store64(fb + 8, str_from("Second"));
+    store64(fb + 16, str_from("second.md"));
+    mneme_store_db_insert_note(dbf, fa);
+    mneme_store_db_insert_note(dbf, fb);
+    var ida = mneme_core_note_id(fa);
+    var idb = mneme_core_note_id(fb);
+    var ft = mneme_store_tag_id(mneme_store_db_get_or_create_tag(dbf, str_from("rust")));
+    mneme_store_db_tag_note(dbf, ida, ft);
+    mneme_store_db_insert_link(dbf, mneme_core_link_new(ida, idb, str_from("see"), str_from("ctx")));
+    var held = 0;
+    var counts = vec_new();
+    var g1 = 0; var g2 = 0; var g3 = 0; var g4 = 0; var g5 = 0; var g6 = 0; var g7 = 0; var g8 = 0; var g9 = 0;
+    for (var pass = 0; pass < 2; pass = pass + 1) {   # the first pass sets up what patra keeps for good
+        counts = vec_new();
+        held = fl_live_count();
+        g1 = mneme_store_db_get_note(dbf, ida); vec_push(counts, fl_live_count() - held);
+        mneme_store_db_get_note(dbf, mneme_core_uuid_v4()); vec_push(counts, fl_live_count() - held);
+        g2 = mneme_store_db_get_note_by_path(dbf, str_from("second.md")); vec_push(counts, fl_live_count() - held);
+        g3 = mneme_store_db_list_notes(dbf, 10, 0); vec_push(counts, fl_live_count() - held);
+        g4 = mneme_store_db_count_notes(dbf); vec_push(counts, fl_live_count() - held);
+        g5 = mneme_store_db_get_or_create_tag(dbf, str_from("rust")); vec_push(counts, fl_live_count() - held);
+        g6 = mneme_store_db_list_tags(dbf); vec_push(counts, fl_live_count() - held);
+        mneme_store_db_tag_note(dbf, ida, ft); vec_push(counts, fl_live_count() - held);   # it asks whether it is there
+        g7 = mneme_store_db_get_note_tags(dbf, ida); vec_push(counts, fl_live_count() - held);
+        g8 = mneme_store_db_get_outgoing_links(dbf, ida); vec_push(counts, fl_live_count() - held);
+        vec_push(g8, vec_get(mneme_store_db_list_all_links(dbf), 0)); vec_push(counts, fl_live_count() - held);
+        g9 = mneme_store_db_get_backlinks(dbf, idb); vec_push(counts, fl_live_count() - held);
+    }
+    for (var ci = 0; ci < vec_len(counts); ci = ci + 1) {
+        var cb = str_builder_new();
+        str_builder_add_cstr(cb, "result blocks left by query ");
+        str_builder_add_int(cb, ci);
+        assert_eq(vec_get(counts, ci), 0, str_cstr(str_builder_build(cb)));
+    }
+    held = fl_live_count();
+    var kept = patra_query(dbf, "SELECT COUNT(*) FROM notes");
+    assert(fl_live_count() > held, "a result that is kept is counted");
+    patra_result_free(kept);
+    assert_eq(fl_live_count(), held, "and no more once it is freed");
+    assert_streq(str_cstr(mneme_core_note_title(g1)), "Test Note", "the note read before the free still has its title");
+    assert_streq(str_cstr(mneme_core_note_title(g2)), "Second", "so has the one by path");
+    assert_eq(vec_len(g3) + g4, 4, "both notes are listed and counted");
+    assert_streq(str_cstr(mneme_store_tag_name(g5)), "rust", "the tag keeps its name");
+    assert_streq(str_cstr(mneme_store_tag_name(vec_get(g6, 0))), "rust", "and in the list");
+    assert_streq(str_cstr(vec_get(g7, 0)), "rust", "and on the note");
+    assert_eq(mneme_core_uuid_eq(mneme_core_link_target_id(vec_get(g8, 0)), idb), 1, "the link keeps its target");
+    assert_eq(mneme_core_uuid_eq(mneme_core_link_target_id(vec_get(g8, 1)), idb), 1, "in both lists of links");
+    assert_streq(str_cstr(mneme_store_backlink_source_title(vec_get(g9, 0))), "Test Note", "the backlink keeps its title");
+    assert_eq(fl_poison_violations(), 0, "nothing wrote outside its block");
+    fl_poison_disable();
+
     # parse_datetime_rfc3339
     var dt1 = mneme_store_parse_datetime(str_from("2026-03-18T12:00:00+00:00"));
     assert_eq(mneme_store_datetime_year(dt1), 2026, "rfc3339 year");
@@ -191,6 +253,39 @@ fn main() {
 
     # parse_datetime_invalid_returns_now
     assert_gte(mneme_store_datetime_year(mneme_store_parse_datetime(str_from("not-a-date"))), 2026, "invalid -> now year");
+
+    # 1.4.0: the date is the UTC one, as Rust's with_timezone(&Utc) makes it. The expected dates are what
+    # `date -u -d <text> +%Y%m%d` prints.
+    assert_eq(mneme_store_parse_datetime(str_from("2026-03-18T23:30:00-05:00")), 20260319, "west of UTC, the next day");
+    assert_eq(mneme_store_parse_datetime(str_from("2026-01-01T00:30:00+01:00")), 20251231, "east of UTC, the year before");
+    assert_eq(mneme_store_parse_datetime(str_from("2026-03-18T12:00:00.123456789Z")), 20260318, "a fraction");
+    assert_eq(mneme_store_parse_datetime(str_from("2024-02-29 23:59:59")), 20240229, "SQLite's form is UTC");
+    # RFC 3339 with a space for the T, which chrono's parse_from_rfc3339 reads too
+    assert_eq(mneme_store_parse_datetime(str_from("2024-02-29 12:00:00Z")), 20240229, "a space, and Z");
+    assert_eq(mneme_store_parse_datetime(str_from("2026-03-18 23:30:00-05:00")), 20260319, "a space, and an offset");
+    assert_eq(mneme_store_parse_datetime(str_from("2026-01-01 00:30:00.25+01:00")), 20251231, "a space, a fraction and an offset");
+    var today = _packed_today();
+    var now1 = mneme_store_parse_datetime(str_from("2026-13-45T12:00:00Z"));
+    var now2 = mneme_store_parse_datetime(str_from("2023-02-29 12:00:00"));
+    var now3 = mneme_store_parse_datetime(str_from("2020-01-01T12:00:00"));
+    var now4 = mneme_store_parse_datetime(str_from("2020-01-01"));
+    var now5 = mneme_store_parse_datetime(str_from(""));
+    var now6 = mneme_store_parse_datetime(str_from("2020-01-01 12:00:00.5"));
+    var now7 = mneme_store_parse_datetime(str_from("2020-01-01 12:00:00 Z"));
+    var now8 = mneme_store_parse_datetime(str_from("2020-01-01 12:00:00+0100"));
+    var now9 = mneme_store_parse_datetime(str_from("2020-01-01x12:00:00"));
+    var now10 = mneme_store_parse_datetime(str_from("2020-01-01T12:00:00+0100"));
+    var tomorrow = _packed_today();   # the same day, unless midnight passed in between
+    assert(now1 >= today && now1 <= tomorrow, "a month 13 is no date: today");
+    assert(now2 >= today && now2 <= tomorrow, "nor is 29 February 2023");
+    assert(now3 >= today && now3 <= tomorrow, "nor a T with no offset, as in Rust");
+    assert(now4 >= today && now4 <= tomorrow, "nor a date alone");
+    assert(now5 >= today && now5 <= tomorrow, "nor nothing");
+    assert(now6 >= today && now6 <= tomorrow, "nor SQLite's form with a fraction");
+    assert(now7 >= today && now7 <= tomorrow, "nor a blank before the Z");
+    assert(now8 >= today && now8 <= tomorrow, "nor an offset with no colon");
+    assert(now10 >= today && now10 <= tomorrow, "with a T either");
+    assert(now9 >= today && now9 <= tomorrow, "nor a letter where the T or the space stands");
 
     # 1.2.3: a failed UPDATE reports -1 (it returned the previous statement's row count)
     var dbu = _reset_db();
@@ -205,4 +300,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

@@ -2,6 +2,7 @@
 # rust-old/crates/mneme-ai/src/tagger.rs). Pure logic over concept extraction
 # (ai_concepts) + the vault's existing tag vocabulary. Confidence is an f64
 # IEEE-754 bit pattern (Cyrius convention).
+include "src/core_sort.cyr"
 
 enum TagReason { TAG_REASON_CONCEPT_MATCH; TAG_REASON_VOCABULARY_MATCH; }
 
@@ -70,21 +71,7 @@ fn mneme_ai_suggest_tags(content: Str, existing, max_suggestions): i64 {
         i = i + 1;
     }
 
-    # sort by confidence descending (bubble)
-    var m = vec_len(suggestions);
-    var a = 0;
-    while (a < m) {
-        var b = 0;
-        while (b + 1 + a < m) {
-            if (f64_ge(mneme_ai_tag_suggestion_confidence(vec_get(suggestions, b)), mneme_ai_tag_suggestion_confidence(vec_get(suggestions, b + 1))) == 0) {
-                var tmp = vec_get(suggestions, b);
-                vec_set(suggestions, b, vec_get(suggestions, b + 1));
-                vec_set(suggestions, b + 1, tmp);
-            }
-            b = b + 1;
-        }
-        a = a + 1;
-    }
+    mneme_core_sort_f64_desc(suggestions, 8);   # confidence
 
     # deduplicate by tag (keep first in sorted order), then truncate
     var seen = vec_new();

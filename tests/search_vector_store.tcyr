@@ -154,8 +154,23 @@ fn main() {
     var rnl2 = mneme_search_vstore_search(snl2, _vec3("0.0", "1.0", "0.0"), 1);
     assert(str_eq_cstr(mneme_search_semresult_title(vec_get(rnl2, 0)), "After"), "the entry after it is intact");
 
+    # nearest first, and notes equally near in the order they were added
+    assert(str_eq_cstr(mneme_search_semresult_title(vec_get(r6, 1)), "Northeast"), "the diagonal is second");
+    assert(str_eq_cstr(mneme_search_semresult_title(vec_get(r6, 2)), "East"), "the right angle last");
+    var se = mneme_search_vstore_in_memory(3);
+    mneme_search_vstore_insert(se, mneme_core_uuid_v4(), str_from("far"), str_from("x"), _vec3("1.0", "0.0", "0.0"));
+    mneme_search_vstore_insert(se, mneme_core_uuid_v4(), str_from("near1"), str_from("x"), _vec3("0.0", "1.0", "0.0"));
+    mneme_search_vstore_insert(se, mneme_core_uuid_v4(), str_from("near2"), str_from("x"), _vec3("0.0", "1.0", "0.0"));
+    mneme_search_vstore_insert(se, mneme_core_uuid_v4(), str_from("mid"), str_from("x"), _vec3("1.0", "1.0", "0.0"));
+    var re = mneme_search_vstore_search(se, _vec3("0.0", "1.0", "0.0"), 3);
+    assert_eq(vec_len(re), 3, "the limit holds");
+    assert(str_eq_cstr(mneme_search_semresult_title(vec_get(re, 0)), "near1"), "the first of two equal ones");
+    assert(str_eq_cstr(mneme_search_semresult_title(vec_get(re, 1)), "near2"), "the second");
+    assert(str_eq_cstr(mneme_search_semresult_title(vec_get(re, 2)), "mid"), "then the next nearest");
+    assert(f64_gt(mneme_search_semresult_score(vec_get(re, 0)), mneme_search_semresult_score(vec_get(re, 2))) == 1, "with its own score");
+
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

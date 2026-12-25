@@ -4,6 +4,7 @@
 # Reciprocal-rank-fusion (RRF, k=60) blends full-text + semantic signals,
 # weighted by BlendWeights, with an optional rank-position recency boost.
 # f64 fields are IEEE-754 bit patterns (Cyrius convention).
+include "src/core_sort.cyr"
 
 enum ResultSource { RESULT_SOURCE_FULLTEXT; RESULT_SOURCE_SEMANTIC; RESULT_SOURCE_BOTH; }
 
@@ -125,21 +126,7 @@ fn mneme_search_weighted_hybrid_merge(ft, sem, limit, weights): i64 {
         j = j + 1;
     }
 
-    # sort by score descending (bubble; f64 compare)
-    var m = vec_len(out);
-    var a = 0;
-    while (a < m) {
-        var b = 0;
-        while (b + 1 + a < m) {
-            if (f64_ge(load64(vec_get(out, b) + 32), load64(vec_get(out, b + 1) + 32)) == 0) {
-                var tmp = vec_get(out, b);
-                vec_set(out, b, vec_get(out, b + 1));
-                vec_set(out, b + 1, tmp);
-            }
-            b = b + 1;
-        }
-        a = a + 1;
-    }
+    mneme_core_sort_f64_desc(out, 32);   # score
 
     # truncate to limit
     var res = vec_new();

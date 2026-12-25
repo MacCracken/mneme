@@ -1,5 +1,10 @@
 # Mneme Architecture
 
+> This describes the Rust version, kept in `rust-old/`. In the Cyrius version each crate is a group of modules in
+> `src/` (`core_*`, `store_*`, `search_*`, `ai_*`, `io_*`, `mcp_*`, `ui_*`, and `api_server`), patra stands where SQLite
+> does, mneme's own index where Tantivy does, an exact scan where usearch does, and there is no ONNX. The
+> [README](../../README.md) has the table for it, and [state.md](../development/state.md) what each group holds.
+
 ## Crate Dependency Graph
 
 ```

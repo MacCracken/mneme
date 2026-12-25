@@ -4,8 +4,9 @@
 # defined here (Tag struct was deferred in core_tag). SQL is built as strings with
 # embedded, escaped values; uuids stored as canonical STR; timestamps as INT ns;
 # f64 trust stored as its i64 bit pattern; Option<f64> as trust_has+trust_val cols.
-# Result sets are not freed (bump alloc; short-lived) so str views stay valid — but
-# we COPY every string out via _db_getstr to be safe across nested queries.
+# Every string is COPIED out of a result set by _db_getstr, so the set is freed as soon as it has been read.
+# 1.4.0: until then no result set was freed, and patra takes them from the freelist, so each query of a long-running
+# `mneme serve` kept its rows.
 
 # --- low-level helpers ---
 fn _db_cstr(s: Str): i64 {
@@ -105,8 +106,10 @@ fn mneme_store_db_get_note(db, id): i64 {
     str_builder_add_cstr(sb, " WHERE id = ");
     _db_sql_str(sb, mneme_core_uuid_to_string(id));
     var rs = _db_sel(db, sb);
-    if (patra_result_count(rs) == 0) { return 0; }
-    return _db_row_to_note(rs, 0);
+    var note = 0;
+    if (patra_result_count(rs) > 0) { note = _db_row_to_note(rs, 0); }
+    patra_result_free(rs);
+    return note;
 }
 fn mneme_store_db_get_note_by_path(db, path: Str): i64 {
     var sb = str_builder_new();
@@ -114,8 +117,10 @@ fn mneme_store_db_get_note_by_path(db, path: Str): i64 {
     str_builder_add_cstr(sb, " WHERE path = ");
     _db_sql_str(sb, path);
     var rs = _db_sel(db, sb);
-    if (patra_result_count(rs) == 0) { return 0; }
-    return _db_row_to_note(rs, 0);
+    var note = 0;
+    if (patra_result_count(rs) > 0) { note = _db_row_to_note(rs, 0); }
+    patra_result_free(rs);
+    return note;
 }
 fn mneme_store_db_list_notes(db, limit, offset): i64 {
     # patra drops OFFSET when combined with ORDER BY, so apply limit/offset
@@ -133,6 +138,7 @@ fn mneme_store_db_list_notes(db, limit, offset): i64 {
         i = i + 1;
         taken = taken + 1;
     }
+    patra_result_free(rs);
     return out;
 }
 fn mneme_store_db_update_note(db, id, title: Str, content_hash: Str): i64 {
@@ -177,7 +183,9 @@ fn mneme_store_db_touch_note(db, id): i64 {
 }
 fn mneme_store_db_count_notes(db): i64 {
     var rs = patra_query(db, "SELECT COUNT(*) FROM notes");
-    return patra_result_get_int(rs, 0, 0);
+    var n = patra_result_get_int(rs, 0, 0);
+    patra_result_free(rs);
+    return n;
 }
 
 # --- Tag (id@0, name@8, color@16, created_at@24) ---
@@ -198,10 +206,13 @@ fn mneme_store_db_get_or_create_tag(db, name: Str): i64 {
     str_builder_add_cstr(q, "SELECT id, name, color, created_at FROM tags WHERE name = ");
     _db_sql_str(q, name);
     var rs = _db_sel(db, q);
-    if (patra_result_count(rs) > 0) { return _db_row_to_tag(rs, 0); }
+    var t = 0;
+    if (patra_result_count(rs) > 0) { t = _db_row_to_tag(rs, 0); }
+    patra_result_free(rs);
+    if (t != 0) { return t; }
     var id = mneme_core_uuid_v4();
     var created = clock_epoch_ns();
-    var t = alloc(32);
+    t = alloc(32);
     store64(t, id);
     store64(t + 8, name);
     store64(t + 16, str_from(""));
@@ -225,6 +236,7 @@ fn mneme_store_db_list_tags(db): i64 {
         vec_push(out, _db_row_to_tag(rs, i));
         i = i + 1;
     }
+    patra_result_free(rs);
     return out;
 }
 fn mneme_store_db_delete_tag(db, id): i64 {
@@ -242,7 +254,10 @@ fn _db_note_tag_exists(db, note_id, tag_id): i64 {
     _db_sql_str(sb, mneme_core_uuid_to_string(note_id));
     str_builder_add_cstr(sb, " AND tag_id = ");
     _db_sql_str(sb, mneme_core_uuid_to_string(tag_id));
-    return patra_result_count(_db_sel(db, sb));
+    var rs = _db_sel(db, sb);
+    var n = patra_result_count(rs);
+    patra_result_free(rs);
+    return n;
 }
 fn mneme_store_db_tag_note(db, note_id, tag_id): i64 {
     if (_db_note_tag_exists(db, note_id, tag_id) > 0) { return 0; }
@@ -279,6 +294,7 @@ fn mneme_store_db_get_note_tags(db, note_id): i64 {
         vec_push(tagids, _db_getstr(rs, i, 0));
         i = i + 1;
     }
+    patra_result_free(rs);
     var names = vec_new();
     var j = 0;
     while (j < vec_len(tagids)) {
@@ -287,6 +303,7 @@ fn mneme_store_db_get_note_tags(db, note_id): i64 {
         _db_sql_str(tb, vec_get(tagids, j));
         var trs = _db_sel(db, tb);
         if (patra_result_count(trs) > 0) { vec_push(names, _db_getstr(trs, 0, 0)); }
+        patra_result_free(trs);
         j = j + 1;
     }
     return names;
@@ -334,6 +351,7 @@ fn mneme_store_db_get_outgoing_links(db, note_id): i64 {
     var out = vec_new();
     var i = 0;
     while (i < patra_result_count(rs)) { vec_push(out, _db_row_to_link(rs, i)); i = i + 1; }
+    patra_result_free(rs);
     return out;
 }
 fn mneme_store_db_list_all_links(db): i64 {
@@ -341,6 +359,7 @@ fn mneme_store_db_list_all_links(db): i64 {
     var out = vec_new();
     var i = 0;
     while (i < patra_result_count(rs)) { vec_push(out, _db_row_to_link(rs, i)); i = i + 1; }
+    patra_result_free(rs);
     return out;
 }
 fn mneme_store_db_clear_note_links(db, note_id): i64 {
@@ -365,6 +384,7 @@ fn mneme_store_db_get_backlinks(db, note_id): i64 {
         vec_push(ctxs, _db_getstr(rs, i, 2));
         i = i + 1;
     }
+    patra_result_free(rs);
     var out = vec_new();
     var j = 0;
     while (j < cnt) {
@@ -381,38 +401,39 @@ fn mneme_store_db_get_backlinks(db, note_id): i64 {
             store64(bl + 24, vec_get(ctxs, j));
             vec_push(out, bl);
         }
+        patra_result_free(trs);
         j = j + 1;
     }
     return out;
 }
 
-# --- parse_datetime (pure): extract packed date; fallback to "now" ---
-fn _db_isd(c): i64 { if (c >= 48 && c <= 57) { return 1; } return 0; }
-fn _db_date_prefix_ok(d, n): i64 {
-    if (n < 10) { return 0; }
-    if (_db_isd(load8(d)) == 0) { return 0; }
-    if (_db_isd(load8(d + 1)) == 0) { return 0; }
-    if (_db_isd(load8(d + 2)) == 0) { return 0; }
-    if (_db_isd(load8(d + 3)) == 0) { return 0; }
-    if (load8(d + 4) != 45) { return 0; }
-    if (_db_isd(load8(d + 5)) == 0) { return 0; }
-    if (_db_isd(load8(d + 6)) == 0) { return 0; }
-    if (load8(d + 7) != 45) { return 0; }
-    if (_db_isd(load8(d + 8)) == 0) { return 0; }
-    if (_db_isd(load8(d + 9)) == 0) { return 0; }
-    return 1;
-}
+# --- parse_datetime (pure): the UTC date of a stored date-time, packed as yyyymmdd ---
+# Rust's: RFC 3339 first, with a `T` or a space before the time (its offset is applied, so 23:30-05:00 is the next day
+# in UTC), then SQLite's `YYYY-MM-DD HH:MM:SS`, which is UTC, else today. 1.4.0: until then the first ten characters
+# were taken as they stood — an offset was ignored, `2026-13-45` was a date — and the fallback was the first of January.
+# chrono also reads what neither standard writes, and that is today here: SQLite's form with one-digit fields, other
+# blanks or a signed or shorter year, and U+2212 for an offset's minus. `relaxed` of rfc3339_parse is no way to read the
+# space: it takes `+0500`, `UTC` and blanks round the fields, which Rust refuses.
 fn mneme_store_parse_datetime(s: Str): i64 {
     var n = str_len(s);
     var d = str_data(s);
-    if (_db_date_prefix_ok(d, n) == 1) {
-        var y = (load8(d) - 48) * 1000 + (load8(d + 1) - 48) * 100 + (load8(d + 2) - 48) * 10 + (load8(d + 3) - 48);
-        var mo = (load8(d + 5) - 48) * 10 + (load8(d + 6) - 48);
-        var day = (load8(d + 8) - 48) * 10 + (load8(d + 9) - 48);
-        return y * 10000 + mo * 100 + day;
+    var secs[8];
+    var nanos[8];
+    var ok = 0;
+    if (n >= 19 && load8(d + 10) == 32) {
+        var buf = alloc(n + 1);
+        memcpy(buf, d, n);
+        store8(buf + 10, 84);   # 'T'
+        store8(buf + n, 90);    # 'Z', which SQLite's form lacks
+        var len = n;
+        if (n == 19) { len = 20; }
+        ok = rfc3339_parse(buf, len, &secs, &nanos);
+    } else {
+        ok = rfc3339_parse(d, n, &secs, &nanos);
     }
-    var yr = 1970 + clock_epoch_secs() / 31556952;
-    return yr * 10000 + 100 + 1;
+    if (ok == 0) { store64(&secs, clock_epoch_secs()); }
+    var f = epoch_to_date(load64(&secs));
+    return load64(f) * 10000 + load64(f + 8) * 100 + load64(f + 16);
 }
 fn mneme_store_datetime_year(v): i64 { return v / 10000; }
 fn mneme_store_datetime_month(v): i64 { return (v / 100) % 100; }

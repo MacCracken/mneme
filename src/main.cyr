@@ -1,6 +1,6 @@
 # mneme — TUI entry point (ported from rust-old/crates/mneme-ui/src/main.rs).
-# Builds the single-vault app, installs the live daimon embedding bridge, loads
-# the note/tag lists, and runs the terminal event loop. Deploy build:
+# Builds the single-vault app, installs how to ask a server for an embedding (no
+# search asks yet), loads the note/tag lists, and runs the terminal event loop. Deploy build:
 #   cyrius build src/main.cyr build/mneme
 include "lib/patra.cyr"
 include "lib/ct.cyr"
@@ -45,7 +45,7 @@ fn main(): i64 {
             if (pa != 0) { if (load8(pa) != 0) { port = _mcp_parse_port(pa); } }
             return mneme_mcp_serve(port);
         } }
-    # live daimon embeddings when a server is reachable (degrades to full-text only)
+    # how to ask a server for an embedding; no search asks yet (roadmap, "Make semantic search work")
     mneme_net_wire_embeddings();
     var vault = _mneme_vault_dir();
     var manager = mneme_store_manager_single(vault);

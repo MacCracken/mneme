@@ -2,6 +2,8 @@
 # Detects near-duplicate notes (Jaccard token overlap, O(n²)) and stale notes
 # (age since update). Timestamps are epoch seconds; num_days() = diff/86400.
 # tokenize here has NO stopword filter (len>2 only). f64 = IEEE-754 bit pattern.
+include "src/core_text.cyr"
+include "src/core_sort.cyr"
 
 # NoteContent (48): [id@0, title@8, path@16, content@24, updated_at@32(epoch), last_accessed@40(epoch)]
 fn mneme_ai_note_content_new(id, title, path, content, updated_at, last_accessed): i64 {
@@ -79,31 +81,11 @@ fn _cons_set_has(set, tok: Str): i64 {
 # lowercase, split on non-alphanumeric, keep len>2, dedup (NO stopwords)
 fn mneme_ai_cons_tokenize(text: Str): i64 {
     var out = vec_new();
-    var n = str_len(text);
-    var d = str_data(text);
-    var start = 0;
+    var words = mneme_core_text_words(mneme_core_text_lower(text), 0);
     var i = 0;
-    while (i <= n) {
-        var issep = 1;
-        if (i < n) {
-            var c = load8(d + i);
-            if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)) { issep = 0; }
-        }
-        if (issep == 1) {
-            if (i > start) {
-                var sb = str_builder_new();
-                var j = start;
-                while (j < i) {
-                    var ch = load8(d + j);
-                    if (ch >= 65 && ch <= 90) { ch = ch + 32; }
-                    str_builder_putc(sb, ch);
-                    j = j + 1;
-                }
-                var tok = str_builder_build(sb);
-                if (str_len(tok) > 2 && _cons_set_has(out, tok) == 0) { vec_push(out, tok); }
-            }
-            start = i + 1;
-        }
+    while (i < vec_len(words)) {
+        var tok = vec_get(words, i);
+        if (str_len(tok) > 2 && _cons_set_has(out, tok) == 0) { vec_push(out, tok); }
         i = i + 1;
     }
     return out;
@@ -168,21 +150,7 @@ fn mneme_ai_detect_duplicates(notes, threshold): i64 {
         }
         i = i + 1;
     }
-    # sort by similarity descending (bubble)
-    var m = vec_len(dups);
-    var a = 0;
-    while (a < m) {
-        var b = 0;
-        while (b + 1 + a < m) {
-            if (f64_le(mneme_ai_dup_pair_similarity(vec_get(dups, b + 1)), mneme_ai_dup_pair_similarity(vec_get(dups, b))) == 0) {
-                var tmp = vec_get(dups, b);
-                vec_set(dups, b, vec_get(dups, b + 1));
-                vec_set(dups, b + 1, tmp);
-            }
-            b = b + 1;
-        }
-        a = a + 1;
-    }
+    mneme_core_sort_f64_desc(dups, 32);   # similarity
     return dups;
 }
 
@@ -239,20 +207,7 @@ fn mneme_ai_detect_duplicates_semantic(similarity_map, threshold): i64 {
         }
         i = i + 1;
     }
-    var m = vec_len(dups);
-    var a = 0;
-    while (a < m) {
-        var b = 0;
-        while (b + 1 + a < m) {
-            if (f64_le(mneme_ai_dup_pair_similarity(vec_get(dups, b + 1)), mneme_ai_dup_pair_similarity(vec_get(dups, b))) == 0) {
-                var tmp = vec_get(dups, b);
-                vec_set(dups, b, vec_get(dups, b + 1));
-                vec_set(dups, b + 1, tmp);
-            }
-            b = b + 1;
-        }
-        a = a + 1;
-    }
+    mneme_core_sort_f64_desc(dups, 32);   # similarity
     return dups;
 }
 
@@ -272,21 +227,7 @@ fn mneme_ai_detect_stale(notes, days): i64 {
         }
         i = i + 1;
     }
-    # sort by days_since_update descending (bubble)
-    var m = vec_len(stale);
-    var a = 0;
-    while (a < m) {
-        var b = 0;
-        while (b + 1 + a < m) {
-            if (mneme_ai_stale_note_days_since_update(vec_get(stale, b + 1)) > mneme_ai_stale_note_days_since_update(vec_get(stale, b))) {
-                var tmp = vec_get(stale, b);
-                vec_set(stale, b, vec_get(stale, b + 1));
-                vec_set(stale, b + 1, tmp);
-            }
-            b = b + 1;
-        }
-        a = a + 1;
-    }
+    mneme_core_sort_int_desc(stale, 32);   # days since the update
     return stale;
 }
 

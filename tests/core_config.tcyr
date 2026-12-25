@@ -45,9 +45,7 @@ fn main() {
     # of them emitted malformed TOML and lost data on the way back in. Rust got
     # this right for free via toml::to_string; the port did not.
     #
-    # ⚠ These also pin the mneme-escapes/mneme-unescapes contract against bayan,
-    # which does NOT unescape TOML basic strings. If bayan ever starts doing so,
-    # these assertions fail — deliberately. Fix both sides together.
+    # These also pin the contract with bayan: mneme escapes, bayan's parser unescapes (since bayan 1.5.5).
     var q = mneme_core_vault_entry_new(str_from("say \"hi\""), str_from("/tmp/a\\b"), str_from("line1\nline2"), f64_parse("1.0"));
     var qt = mneme_core_vault_entry_to_toml(q);
     var qr = mneme_core_vault_entry_from_toml(qt);
@@ -81,8 +79,68 @@ fn main() {
     assert_eq(vec_len(mneme_core_config_vaults(ecr)), 1, "toml escape: escaped config still parses to 1 vault");
     assert(str_eq(mneme_core_vault_entry_name(vec_get(mneme_core_config_vaults(ecr), 0)), str_from("a\"b")), "toml escape: quote in vault name roundtrips");
 
+    # ── every key of the file (1.4.0) ──────────────────────────────────────
+    var full_text = "registry_path = \"/r/vaults.toml\"\n\n[[vaults]]\nname = \"w\"\npath = \"/w\"\nsearch_weight = 1_0.25\n"
+        + "\n[context_retrieval]\nenabled = false\nquery_weight = 0.35   # query light\nbuffer_capacity = 1_2\n"
+        + "\n[embedding]\nbackend = \"remote\"\nremote_url = \"http://127.0.0.1:8088\"\nmodel = \"nomic\"\n"
+        + "api_key = \"k\\\"1\"\ndimensions = +768\n";
+    var fc = mneme_core_config_from_toml(str_from(full_text));
+    var pass = 0;
+    while (pass < 2) {   # as read, then written and read again
+        assert_eq(mneme_core_config_default_vault(fc), 0, "no default vault");
+        assert(str_eq_cstr(mneme_core_config_registry_path(fc), "/r/vaults.toml"), "registry_path");
+        assert_eq(mneme_core_vault_entry_search_weight(vec_get(mneme_core_config_vaults(fc), 0)), f64_parse("10.25"), "a weight with separators");
+        var fcr = mneme_core_config_context_retrieval(fc);
+        assert_eq(mneme_core_context_enabled(fcr), 0, "context retrieval off");
+        assert_eq(mneme_core_context_query_weight(fcr), f64_parse("0.35"), "query_weight");
+        assert_eq(mneme_core_context_buffer_capacity(fcr), 12, "buffer_capacity");
+        var fe = mneme_core_config_embedding(fc);
+        assert(str_eq_cstr(mneme_core_embedding_backend(fe), "remote"), "backend");
+        assert(str_eq_cstr(mneme_core_embedding_remote_url(fe), "http://127.0.0.1:8088"), "remote_url");
+        assert(str_eq_cstr(mneme_core_embedding_model(fe), "nomic"), "model");
+        assert(str_eq_cstr(mneme_core_embedding_api_key(fe), "k\"1"), "api_key");
+        assert_eq(mneme_core_embedding_dimensions(fe), 768, "dimensions");
+        fc = mneme_core_config_from_toml(mneme_core_config_to_toml(fc));
+        pass = pass + 1;
+    }
+
+    var zero = mneme_core_config_to_toml(mneme_core_config_from_toml(str_from("[embedding]\ndimensions = 0\n")));
+    assert(str_index_of_cstr(zero, "\ndimensions = 0\n") >= 0, "a 0 that was given is written, as Rust's Some(0)");
+
+    # an empty file, and values of the wrong kind, are the defaults
+    var odd_text = "[context_retrieval]\nenabled = 3\nquery_weight = \"much\"\nbuffer_capacity = -4\n"
+        + "[embedding]\ndimensions = 1234567890123456789\n[[vaults]]\nname = \"n\"\npath = \"/p\"\nsearch_weight = true\n";
+    var texts = vec_new();
+    vec_push(texts, str_from(""));
+    vec_push(texts, str_from(odd_text));
+    for (var ti = 0; ti < 2; ti = ti + 1) {
+        var dc = mneme_core_config_from_toml(vec_get(texts, ti));
+        var dcr = mneme_core_config_context_retrieval(dc);
+        assert_eq(mneme_core_config_registry_path(dc), 0, "default: no registry_path");
+        assert_eq(mneme_core_context_enabled(dcr), 1, "default: enabled");
+        assert_eq(mneme_core_context_query_weight(dcr), f64_parse("0.7"), "default: query_weight");
+        assert_eq(mneme_core_context_buffer_capacity(dcr), 7, "default: buffer_capacity");
+        assert_eq(mneme_core_embedding_dimensions(mneme_core_config_embedding(dc)), 0 - 1, "default: no dimensions");
+        assert_eq(mneme_core_embedding_remote_url(mneme_core_config_embedding(dc)), 0, "default: no remote_url");
+        if (ti == 1) {
+            assert_eq(mneme_core_vault_entry_search_weight(vec_get(mneme_core_config_vaults(dc), 0)), f64_parse("1.0"), "default: weight");
+        }
+    }
+
+    # a weight is written as Rust's `{:?}` writes it, which reads back as the same value
+    var nums = vec_new();
+    vec_push(nums, "1.0"); vec_push(nums, "0.7"); vec_push(nums, "-0.25"); vec_push(nums, "0.1234567890123"); vec_push(nums, "1e300");
+    vec_push(nums, "5e-324"); vec_push(nums, "123456789012.5"); vec_push(nums, "nan"); vec_push(nums, "inf"); vec_push(nums, "-inf");
+    for (var ni = 0; ni < vec_len(nums); ni = ni + 1) {
+        var txt = vec_get(nums, ni);
+        assert(str_eq_cstr(_cfg_f64_str(f64_parse(txt)), txt), txt);
+        var we = mneme_core_vault_entry_new(str_from("n"), str_from("/p"), 0, f64_parse(txt));
+        assert_eq(mneme_core_vault_entry_search_weight(mneme_core_vault_entry_from_toml(mneme_core_vault_entry_to_toml(we))),
+          f64_parse(txt), "and reads back");
+    }
+
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

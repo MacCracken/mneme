@@ -6,13 +6,23 @@ Mneme (Greek: μνήμη, "memory") is an AI-native knowledge base and personal 
 
 ## Getting Started
 
+> **What this guide describes.** It was written for the Rust version, and most of it is about the HTTP API. The Cyrius
+> version is one program, `mneme`: the terminal interface, and `mneme serve`, the MCP endpoint. The API's routes are
+> ported and tested, and no program serves them yet, so the `curl` lines on port 3838 have nothing to answer them.
+> Search is full text; search by meaning, local embeddings, and everything here that asks daimon or a model is not
+> joined up. No settings file is read either: `mneme.toml` has code that reads and writes it, and no program opens it.
+> What you can set today is under [Configuration](#configuration), and every file mneme keeps is under
+> [Data Storage](#data-storage). The [README](../../README.md) says what works today, and the
+> [roadmap](../development/roadmap.md) what is next.
+
 ### Installation
 
 ```bash
-# From source
-git clone https://github.com/agnostos/mneme
+# From source, with cyrius installed
+git clone https://github.com/MacCracken/mneme
 cd mneme
-make build
+cyrius deps
+cyrius build src/main.cyr build/mneme
 
 # On AGNOS
 ark install mneme
@@ -23,11 +33,14 @@ ark install mneme
 Mneme stores notes in a **vault** — a directory containing your Markdown files and a `.mneme/` metadata folder.
 
 ```bash
-# Start the API server (creates vault at ~/mneme by default)
-mneme-api
+# Start the terminal interface (creates the vault at ~/.mneme by default)
+mneme
 
 # Or specify a custom vault location
-MNEME_VAULT_DIR=/path/to/vault mneme-api
+MNEME_VAULT=/path/to/vault mneme
+
+# Serve the MCP tools on 127.0.0.1:8100
+mneme serve
 ```
 
 ### Creating Notes
@@ -41,7 +54,7 @@ curl -X POST http://localhost:3838/v1/notes \
 
 Via the TUI:
 ```bash
-mneme-ui
+mneme
 ```
 
 Via Claude (MCP):
@@ -74,7 +87,7 @@ Notes, tags, and concepts form a graph. Query it to discover connections.
 
 ## Terminal UI
 
-Launch with `mneme-ui`. Keyboard shortcuts:
+Launch with `mneme`. Keyboard shortcuts (each needs Enter after it: the terminal is not in raw mode yet):
 
 | Key | Action |
 |-----|--------|
@@ -204,7 +217,8 @@ Mneme supports binary attachments alongside Markdown notes:
 - **Audio** (mp3, wav, flac, etc.) — transcribed via Shruti when available
 - **Video** and **Documents** — linked as attachments
 
-Attachments are stored in the `attachments/` directory within your vault.
+The Markdown for an attachment names `attachments/<file>`, a folder beside the note. mneme does not make the folder or
+copy a file into it.
 
 ## PDF Export
 
@@ -281,21 +295,26 @@ Mneme supports managing multiple knowledge bases (vaults) with unified search ac
 
 ### Setting Up Multiple Vaults
 
-Configure vaults in `mneme.toml`:
-```toml
-[vaults]
-default = "personal"
+`mneme` and `mneme serve` open one vault, the one `MNEME_VAULT` names, and call it `default`. For a second one, start a
+second `mneme` with another `MNEME_VAULT`.
 
-[vaults.personal]
+In `mneme.toml`, which no program opens yet, the vaults have this form:
+```toml
+default_vault = "personal"
+
+[[vaults]]
+name = "personal"
 path = "/home/user/notes"
 description = "Personal knowledge base"
 
-[vaults.work]
+[[vaults]]
+name = "work"
 path = "/home/user/work-notes"
 description = "Work projects"
+search_weight = 1.0
 ```
 
-Or manage vaults via the API:
+Managing vaults via the API:
 ```bash
 # Create a new vault
 curl -X POST http://localhost:3838/v1/vaults \
@@ -317,7 +336,7 @@ Searches can span all vaults. Results are merged using Reciprocal Rank Fusion wi
 
 ### TUI Vault Switcher
 
-Press `v` in the TUI to open the VaultPicker panel and switch between vaults.
+Press `v` in the TUI to open the VaultPicker panel. It lists the one open vault, until there is a way to name more.
 
 ## Search Feedback
 
@@ -335,23 +354,14 @@ curl -X POST http://localhost:3838/v1/search/feedback \
 curl http://localhost:3838/v1/search/optimizer
 ```
 
-The optimizer state persists in `.mneme/optimizer.json` and improves with use.
+The Cyrius version keeps the optimizer's state in memory only, so it starts anew with the program, and no search uses
+its weights yet.
 
 ## Local Vector Search
 
-Mneme includes an in-process vector search engine that works without daimon.
-
-- Uses ONNX Runtime with the all-MiniLM-L6-v2 model (384-dimensional embeddings)
-- ANN index powered by usearch, persisted in `.mneme/vectors/`
-- Feature-gated behind `local-vectors` (enabled by default)
-- Falls back to daimon when `local-vectors` is disabled or for advanced operations
-
-Set the model directory:
-```bash
-export MNEME_MODELS_DIR=/path/to/models
-```
-
-When daimon is available, Mneme uses it. When it is not, local vector search provides semantic capabilities offline.
+There is none in the Cyrius version. The Rust version ran all-MiniLM-L6-v2 through ONNX Runtime with a usearch index.
+Here an embedding comes from a server with `/v1/embeddings`, and the searches do not ask for one yet; the
+[roadmap](../development/roadmap.md) has both.
 
 ## Note Consolidation (Phase 8)
 
@@ -394,7 +404,7 @@ In the TUI, press `c` to open the clusters panel. Press `Enter` to expand a clus
 
 Mneme maintains a working-memory buffer of your 7 most recently viewed notes. Search queries are automatically fused with this context embedding using a weighted blend (default: 0.7 query, 0.3 context).
 
-Configure in `mneme.toml`:
+In `mneme.toml`, which no program opens yet:
 ```toml
 [context_retrieval]
 enabled = true
@@ -415,20 +425,16 @@ Every note carries a provenance that determines its default trust score:
 | `web_clip` | 0.6 |
 | `generated` | 0.4 |
 
-Override trust per-note in frontmatter:
-```markdown
----
-trust: high
----
-```
+The TUI displays `[H]`, `[M]`, or `[L]` trust indicators next to each result.
 
-Accepted values: `high`, `medium`, `low`, or a float between 0.0 and 1.0. Search results are boosted multiplicatively by trust score. The TUI displays `[H]`, `[M]`, or `[L]` trust indicators next to each result. The web clipper automatically sets provenance to `web_clip`.
+In the Cyrius version every note the program makes is `manual`, and a search does not weigh trust. A `trust:` line in a
+note's frontmatter is kept when the note is saved, and changes nothing.
 
 ## Pluggable Embedding Backends (Phase 13)
 
-Mneme supports local ONNX inference (bundled all-MiniLM-L6-v2) or any remote OpenAI-compatible `/v1/embeddings` provider — including Synapse, Ollama, and OpenAI.
+Mneme is built to use any OpenAI-compatible `/v1/embeddings` provider, hoosh, Ollama and OpenAI among them. No search asks one yet, and the `local` backend has no model to run.
 
-Configure in `mneme.toml`:
+In `mneme.toml`, which no program opens yet:
 ```toml
 [embedding]
 backend = "auto"       # "local", "remote", or "auto"
@@ -437,7 +443,7 @@ model = "all-minilm"
 api_key = ""
 ```
 
-In `auto` mode Mneme tries the remote backend first and falls back to local ONNX. The health endpoint reports the active backend and embedding dimension.
+In `auto` mode Mneme tries the remote backend first, then the local one.
 
 ## Training Data Export (Phase 14)
 
@@ -451,7 +457,7 @@ curl "http://localhost:3838/v1/export/training-data?type=search_click&since=2026
 curl "http://localhost:3838/v1/export/training-data?type=search_click&since=2026-03-01&include_notes=true"
 ```
 
-Export format is JSONL. Feed the output to the Synapse fine-tuning pipeline for domain-specific models. Training logs are stored at `.mneme/training.jsonl` per vault.
+Export format is JSONL. Feed the output to the Synapse fine-tuning pipeline for domain-specific models. The Cyrius version has the log's code, and no program writes one yet: there is no training file in a vault.
 
 ## Configuration
 
@@ -459,25 +465,19 @@ Environment variables:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `MNEME_VAULT_DIR` | `~/mneme` | Vault directory |
-| `MNEME_BIND` | `127.0.0.1:3838` | API server address |
-| `DAIMON_URL` | `http://127.0.0.1:8090` | Daimon agent runtime |
-| `DAIMON_API_KEY` | (none) | Daimon API key |
-| `MNEME_MODELS_DIR` | (none) | Directory for ONNX embedding models |
-| `RUST_LOG` | `info` | Log level |
+| `MNEME_VAULT` | `~/.mneme` (`/mneme` with no `HOME`) | Vault directory |
+| `MNEME_BIND` | `127.0.0.1` | The address `mneme serve` listens on, as four numbers |
+| `MNEME_DAIMON_URL` | (none) | Where daimon is; `mneme serve` registers its tools there |
+| `MNEME_MCP_CALLBACK` | `http://`, the address it listens on (`127.0.0.1` when that is all of them) and the port | The URL daimon is told to call back |
 
 ## Data Storage
 
 ```
-~/mneme/
+~/.mneme/
 ├── notes/           # Your Markdown files (source of truth)
 │   └── *.md
-├── attachments/     # Binary attachments
 └── .mneme/
-    ├── db.sqlite    # Metadata index (rebuildable)
-    ├── search-index/ # Tantivy index (rebuildable)
-    ├── vectors/      # usearch ANN index (rebuildable)
-    └── optimizer.json # Retrieval optimizer state
+    └── db.sqlite    # Titles, tags, links and dates: a patra database, for all its name
 ```
 
-Your notes are always plain Markdown files. The database and search index are derived and can be rebuilt from the files at any time.
+Your notes are always plain Markdown files. The full-text index is kept in memory and rebuilt from the vault when it opens.

@@ -114,6 +114,7 @@ fn main() {
     var sok = 0;
     if (_has(sr, "result(s)") == 1 || _has(sr, "Rust Guide") == 1) { sok = 1; }
     assert_eq(sok, 1, "search with results");
+    assert_eq(_has(sr, ", score: 1.00)"), 1, "the score has two decimals, as Rust's {:.2}");
 
     # get_note_tool
     var env5 = _env();
@@ -247,4 +248,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

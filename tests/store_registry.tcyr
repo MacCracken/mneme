@@ -78,4 +78,4 @@ fn main() {
     return assert_summary();
 }
 var e = main();
-syscall(60, e);
+syscall(SYS_EXIT, e);

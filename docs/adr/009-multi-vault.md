@@ -3,6 +3,10 @@
 ## Status
 Accepted
 
+**Note (2026-12-24):** the settings file names the default vault as `default_vault`, and each vault is a `[[vaults]]`
+entry; there is no `[vaults]` table. In the Cyrius version no program opens the file yet, so the terminal interface and
+`mneme serve` have one vault, the one `MNEME_VAULT` names.
+
 ## Context
 
 Users often maintain separate knowledge bases for different domains (personal, work, per-project). Mneme previously supported a single vault directory. Supporting multiple vaults requires a registry, per-vault isolation, and cross-vault operations.

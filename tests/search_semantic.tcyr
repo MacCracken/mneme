@@ -95,8 +95,24 @@ fn main() {
     if (f64_ge(mneme_search_hybridresult_score(vec_get(withboost, 0)), mneme_search_hybridresult_score(vec_get(noboost, 0))) == 1) { okrec = 1; }
     assert_eq(okrec, 1, "recency boosts score");
 
+    # by score: a note both lists hold beats the first of either, and two first places tie, full text before meaning
+    var ida = mneme_core_uuid_v4();
+    var idb = mneme_core_uuid_v4();
+    var idc = mneme_core_uuid_v4();
+    var fto = vec_new();
+    vec_push(fto, mneme_search_ft_result_new(ida, str_from("A"), str_from("a.md"), str_from("a"), f64_from(1)));
+    vec_push(fto, mneme_search_ft_result_new(idb, str_from("B"), str_from("b.md"), str_from("b"), f64_from(1)));
+    var semo = vec_new();
+    vec_push(semo, mneme_search_semresult_new(idc, str_from("C"), str_from("c"), f64_parse("0.9")));
+    vec_push(semo, mneme_search_semresult_new(idb, str_from("B"), str_from("b"), f64_parse("0.8")));
+    var ro = mneme_search_hybrid_merge(fto, semo, 10);
+    assert_eq(vec_len(ro), 3, "three notes");
+    assert_eq(mneme_core_uuid_eq(load64(vec_get(ro, 0)), idb), 1, "the one both lists hold is first");
+    assert_eq(mneme_core_uuid_eq(load64(vec_get(ro, 1)), ida), 1, "then full text's first");
+    assert_eq(mneme_core_uuid_eq(load64(vec_get(ro, 2)), idc), 1, "then the equal one from meaning");
+
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

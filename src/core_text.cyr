@@ -1,0 +1,185 @@
+# mneme-core — the character classes and case mapping the Rust sources use on text: `char::is_alphanumeric`,
+# `char::is_whitespace`, `str::to_lowercase` and the slug that keeps a letter of any script. Until 1.4.0 every
+# caller had its own copy that knew ASCII only, so `日本語` became an empty slug and `Résumé` two search terms.
+# Text is read as UTF-8; a byte that is not UTF-8 is no letter. Requires the stdlib leaves `unicode` and `sigil`
+# (sha256).
+
+# Rust's char::is_alphanumeric: the letters, and the decimal, letter and other numbers. 0 or 1.
+fn mneme_core_text_is_alnum(cp): i64 {
+    if (cp < 128) {
+        if ((cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)) { return 1; }
+        return 0;
+    }
+    if (unicode_is_alphabetic(cp) == 1) { return 1; }
+    return unicode_is_numeric(cp);
+}
+# The code point at d[i] of a text of n bytes, into cp_out; returns the bytes it takes, at least 1. A sequence
+# that is not UTF-8 is U+FFFD, which is neither a letter nor whitespace.
+fn _txt_next(d, i, n, cp_out): i64 {
+    var c = load8(d + i);
+    if (c < 128) { store64(cp_out, c); return 1; }
+    var used = unicode_decode_utf8(d, i, n, cp_out);
+    if (used < 0) { return 0 - used; }
+    return used;
+}
+
+# str::to_lowercase (the full mapping: `İ` is two characters, a `Σ` that ends a word is `ς`).
+fn mneme_core_text_lower(s: Str): Str {
+    var n = str_len(s);
+    var d = str_data(s);
+    var i = 0;
+    while (i < n && load8(d + i) < 128) { i = i + 1; }
+    if (i < n) { return str_lower_unicode(s); }
+    var buf = alloc(n + 1);
+    i = 0;
+    while (i < n) {
+        var c = load8(d + i);
+        if (c >= 65 && c <= 90) { c = c + 32; }
+        store8(buf + i, c);
+        i = i + 1;
+    }
+    store8(buf + n, 0);
+    return str_new(buf, n);
+}
+
+# The lowercased words of `text`, in order: the runs of letters and numbers. With `dashes` 1, '-' and '_' are
+# parts of a word too.
+fn mneme_core_text_words(text: Str, dashes): i64 {
+    var out = vec_new();
+    var n = str_len(text);
+    var d = str_data(text);
+    var cp[8];
+    var start = 0;
+    var i = 0;
+    while (i < n) {
+        var used = _txt_next(d, i, n, &cp);
+        var c = load64(&cp);
+        var part = mneme_core_text_is_alnum(c);
+        if (dashes == 1 && (c == 45 || c == 95)) { part = 1; }
+        if (part == 0) {
+            if (i > start) { vec_push(out, mneme_core_text_lower(str_substr(text, start, i))); }
+            start = i + used;
+        }
+        i = i + used;
+    }
+    if (n > start) { vec_push(out, mneme_core_text_lower(str_substr(text, start, n))); }
+    return out;
+}
+
+# str::split_whitespace: the runs of `s` between whitespace, as they are written.
+fn mneme_core_text_split_ws(s: Str): i64 {
+    var out = vec_new();
+    var n = str_len(s);
+    var d = str_data(s);
+    var cp[8];
+    var start = 0;
+    var i = 0;
+    while (i < n) {
+        var used = _txt_next(d, i, n, &cp);
+        if (unicode_is_whitespace(load64(&cp)) == 1) {
+            if (i > start) { vec_push(out, str_substr(s, start, i)); }
+            start = i + used;
+        }
+        i = i + used;
+    }
+    if (n > start) { vec_push(out, str_substr(s, start, n)); }
+    return out;
+}
+
+# The longest slug that is used whole, in bytes. A file name holds 255: this leaves 5 for the longest extension
+# (`.html`) and 26 for what the library's atomic write puts behind the name while it writes (`.cyrtmp.`, the process
+# id, a dot and a count).
+enum CoreTextSlug { SLUG_NAME_MAX = 224; }
+
+# The file name d[0..n) of a slug into sb. One over SLUG_NAME_MAX bytes is cut after a whole character and ends in
+# '-' and the first 8 hex digits of its SHA-256, so two long titles that begin alike keep two files. (ADR 019)
+fn _txt_add_name(sb, d, n): i64 {
+    var end = n;
+    if (n > SLUG_NAME_MAX) {
+        end = SLUG_NAME_MAX - 9;
+        while ((load8(d + end) & 0xC0) == 0x80) { end = end - 1; }
+        if (load8(d + end - 1) == 45) { end = end - 1; }
+    }
+    for (var i = 0; i < end; i = i + 1) { str_builder_putc(sb, load8(d + i)); }
+    if (end == n) { return 0; }
+    str_builder_putc(sb, 45);
+    var digest[32];
+    sha256(d, n, &digest);
+    for (var h = 0; h < 8; h = h + 1) {
+        var nibble = (load8(&digest + h / 2) >> (4 - (h % 2) * 4)) & 15;
+        if (nibble < 10) { str_builder_putc(sb, 48 + nibble); } else { str_builder_putc(sb, 87 + nibble); }
+    }
+    return 0;
+}
+# `slug` with every file name in it (the parts between '/') short enough to be one
+fn _txt_fit_names(slug: Str): Str {
+    var n = str_len(slug);
+    if (n <= SLUG_NAME_MAX) { return slug; }
+    var d = str_data(slug);
+    var sb = str_builder_new();
+    var start = 0;
+    for (var i = 0; i <= n; i = i + 1) {
+        if (i == n || load8(d + i) == 47) {
+            _txt_add_name(sb, d + start, i - start);
+            if (i < n) { str_builder_putc(sb, 47); }
+            start = i + 1;
+        }
+    }
+    return str_builder_build(sb);
+}
+
+# The slug of a title: letters and numbers of any script stay, `A`-`Z` become `a`-`z` (Rust's
+# to_ascii_lowercase, so `É` stays `É`), every run of anything else is one '-', and none leads or trails.
+# `keep` is one more ASCII byte that stays, or 0 for none. One too long for a file name is shortened: Rust kept it
+# whole, and the note could not be written (ADR 019).
+fn mneme_core_text_slug(s: Str, keep): Str {
+    var sb = str_builder_new();
+    var n = str_len(s);
+    var d = str_data(s);
+    var cp[8];
+    var gap = 0;
+    var any = 0;
+    var i = 0;
+    while (i < n) {
+        var used = _txt_next(d, i, n, &cp);
+        var c = load64(&cp);
+        var stays = mneme_core_text_is_alnum(c);
+        if (keep != 0 && c == keep) { stays = 1; }
+        if (stays == 1) {
+            if (gap == 1 && any == 1) { str_builder_putc(sb, 45); }
+            gap = 0;
+            any = 1;
+            if (c >= 65 && c <= 90) {
+                str_builder_putc(sb, c + 32);
+            } else {
+                var k = 0;
+                while (k < used) { str_builder_putc(sb, load8(d + i + k)); k = k + 1; }
+            }
+        } else {
+            gap = 1;
+        }
+        i = i + used;
+    }
+    return _txt_fit_names(str_builder_build(sb));
+}
+
+# `s` without the characters at either end that are no letter, number, '/' or '-' (a tag's trimming).
+fn mneme_core_text_trim_tag(s: Str): Str {
+    var n = str_len(s);
+    var d = str_data(s);
+    var cp[8];
+    var first = 0 - 1;
+    var end = 0;
+    var i = 0;
+    while (i < n) {
+        var used = _txt_next(d, i, n, &cp);
+        var c = load64(&cp);
+        if (mneme_core_text_is_alnum(c) == 1 || c == 47 || c == 45) {
+            if (first < 0) { first = i; }
+            end = i + used;
+        }
+        i = i + used;
+    }
+    if (first < 0) { return str_substr(s, 0, 0); }
+    return str_substr(s, first, end);
+}

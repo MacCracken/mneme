@@ -41,6 +41,8 @@ fn main() {
     assert_eq(vec_len(mneme_search_engine_search(e4, str_from("temporary"), 10)), 1, "found before remove");
     mneme_search_engine_remove_note(e4, id4);
     assert_eq(vec_len(mneme_search_engine_search(e4, str_from("temporary"), 10)), 0, "gone after remove");
+    assert_eq(vec_len(map_get(load64(e4 + 8), str_from("temporary"))), 0, "its word names no note");
+    assert_eq(vec_len(load64(e4 + 16)), 0, "and the list of notes is empty");
 
     # reindex_updates_content
     var e5 = mneme_search_engine_in_memory();
@@ -86,4 +88,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

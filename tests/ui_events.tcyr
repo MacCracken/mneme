@@ -23,13 +23,23 @@ include "src/search_vault_index.cyr"
 include "src/ui_app.cyr"
 include "src/ui_events.cyr"
 
+# remove any files an earlier run left under `root`, so each vault below is empty. Until 1.4.0 this suite kept them, and
+# one run that wrote another file name failed every later run.
+fn _wipe(root: Str): i64 {
+    var files = vec_new();
+    dir_walk(root, files);
+    for (var i = 0; i < vec_len(files); i = i + 1) { xunlink(str_cstr(vec_get(files, i))); }
+    return 0;
+}
 var _en = 0;
 fn _app(): i64 {
     _en = _en + 1;
     var pb = str_builder_new();
     str_builder_add_cstr(pb, "/tmp/mneme_uie");
     str_builder_add_int(pb, _en);
-    return mneme_ui_app_new(mneme_store_manager_single(str_builder_build(pb)), str_from("/nonexistent"));
+    var root = str_builder_build(pb);
+    _wipe(root);
+    return mneme_ui_app_new(mneme_store_manager_single(root), str_from("/nonexistent"));
 }
 fn _seed_notes(app, n): i64 {
     var vault = mneme_store_openvault_vault(mneme_store_manager_active(load64(app)));
@@ -125,4 +135,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

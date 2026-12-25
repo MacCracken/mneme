@@ -5,9 +5,25 @@
 **Status:** ✅ **RESOLVED in mneme 1.1.1** — registration now serializes and sends each tool's `inputSchema` (new
 `_mcp_schema_json` in `src/mcp_server.cyr`), verified live: daimon advertises typed `mneme_*` schemas and a thoth
 full-registry agentic turn completes. thoth 0.34.2 also hardened its request builder to tolerate any empty/typeless
-schema (defense-in-depth). Two follow-ups noted below.
+schema (defense-in-depth). Two follow-ups noted below, both closed: archived 2026-12-24 with mneme 1.4.0.
 
-## Follow-ups (not blocking; noted during the fix)
+## The follow-ups, closed (2026-12-24)
+
+1. **daimon reads the body as JSON.** In daimon 2.5.6 (`src/api_mcp.cyr`) the registration is parsed whole and each
+   member is looked up by name, so the order no longer matters. mneme still sends `callback_url` first, which costs
+   nothing and suits an older daimon.
+2. **mneme's schemas are complete since 1.4.0.** A `ToolSchema` holds each argument's name, type and description, and
+   `required` names the ones a call must have. The registration shows `tags` as an optional list of strings and `limit`
+   as an integer, and so does daimon's own list of tools. (`mneme serve` answers `tools/call` only: a `tools/list` sent
+   to it is refused with a pointer to daimon.) `tests/mcp_server.tcyr` compares every tool's schema with the arguments its
+   handler in `src/mcp_tools.cyr` reads. One argument of the Rust version is left out on purpose: `depth` of
+   `mneme_query_graph`, which neither version reads.
+
+daimon pins a tool's definition when it first sees it (2.5.4). The new schemas therefore reach a daimon that already
+knows mneme as changed definitions: they are served, and marked as differing from the pin, until they are accepted
+(daimon's `/v1/mcp/tools/{name}/accept`).
+
+## Follow-ups, as noted during the 1.1.1 fix
 
 1. **daimon's registration parser is order-sensitive.** `POST /v1/mcp/tools` returns `400 {"error":"missing
    callback_url"}` when `callback_url` appears *after* a nested object (e.g. `inputSchema`) in the body — it scans

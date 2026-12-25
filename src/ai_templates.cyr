@@ -2,6 +2,7 @@
 # {{variable}} substitution with built-in date/time vars from the system clock
 # (chrono: clock_epoch_secs + epoch_to_date). Pure logic; the `variables` field
 # is metadata only (render does NOT apply variable defaults — matches Rust).
+include "src/core_text.cyr"
 
 # TemplateVariable (24): [name@0, description@8, default@16 (0=None)]
 fn mneme_ai_template_variable_new(name, description, dflt): i64 {
@@ -153,31 +154,6 @@ fn _templates_build_context(vars): i64 {
     }
     return ctx;
 }
-# slug: alphanumeric→lowercase, runs of other chars → single '-', trimmed
-fn _templates_slug(s: Str): i64 {
-    var sb = str_builder_new();
-    var n = str_len(s);
-    var d = str_data(s);
-    var prev_dash = 1;
-    var i = 0;
-    while (i < n) {
-        var c = load8(d + i);
-        var isaln = 0;
-        if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)) { isaln = 1; }
-        if (isaln == 1) {
-            if (c >= 65 && c <= 90) { c = c + 32; }
-            str_builder_putc(sb, c);
-            prev_dash = 0;
-        } else {
-            if (prev_dash == 0) { str_builder_putc(sb, 45); prev_dash = 1; }
-        }
-        i = i + 1;
-    }
-    var res = str_builder_build(sb);
-    var rn = str_len(res);
-    while (rn > 0 && load8(str_data(res) + rn - 1) == 45) { rn = rn - 1; }
-    return str_substr(res, 0, rn);
-}
 
 fn mneme_ai_render_template(template, vars): i64 {
     var ctx = _templates_build_context(vars);
@@ -200,7 +176,7 @@ fn mneme_ai_render_template(template, vars): i64 {
                 str_builder_putc(pb, 47);
                 str_builder_add(pb, month);
                 str_builder_putc(pb, 47);
-                str_builder_add(pb, _templates_slug(title));
+                str_builder_add(pb, mneme_core_text_slug(title, 0));
                 str_builder_add_cstr(pb, ".md");
                 path = str_builder_build(pb);
             }

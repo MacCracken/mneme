@@ -3,7 +3,7 @@
 #  - the remote embedding backend (search_embedding_backend's embed hook →
 #    OpenAI-compatible POST {base}/v1/embeddings), installed via an fnptr hook so
 #    the config/dispatch tests need no HTTP stack;
-#  - the daimon REST client (ai_client's DaimonClient → /health, /v1/rag/*).
+#  - the daimon REST client (ai_client's DaimonClient → /v1/health, /v1/rag/*).
 # Request building + response parsing are pure (and unit-tested); the socket
 # round-trip runs on AGNOS via sandhi's sock_connect/send/recv (verified against a
 # live daimon; unreachable/malformed → graceful 0, keeping the degraded paths).
@@ -127,8 +127,11 @@ fn mneme_net_wire_embeddings(): i64 {
 }
 
 # --- daimon REST client methods (over the DaimonClient in ai_client.cyr) ---
+# 1 when daimon answers its health route. 1.4.0: it is /v1/health; this asked for /health, which daimon does not
+# serve, so the answer was always 0.
+fn _daimon_health_url(client): i64 { return _net_join(mneme_ai_daimon_client_base_url(client), "/v1/health"); }
 fn mneme_ai_daimon_health(client): i64 {
-    if (mneme_net_http_get(_net_join(mneme_ai_daimon_client_base_url(client), "/health")) == 0) { return 0; }
+    if (mneme_net_http_get(_daimon_health_url(client)) == 0) { return 0; }
     return 1;
 }
 fn mneme_ai_daimon_rag_query(client, query: Str, top_k): i64 {

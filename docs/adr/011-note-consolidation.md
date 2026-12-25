@@ -3,6 +3,9 @@
 **Status:** Accepted
 **Date:** 2026-03-15
 
+**Note (2026-12-24):** daimon 2.5.6 serves no `/v1/knowledge/merge`, and the Cyrius version asks for none: duplicates
+are found by shared words or by embeddings handed to it, and the merge is the reader's.
+
 ## Context
 
 As vaults grow, notes accumulate duplicates, go stale, and diverge in quality. The existing Jaccard token-overlap duplicate detection is O(n²) and misses semantic similarity. There is no mechanism for tracking content freshness or suggesting merges.

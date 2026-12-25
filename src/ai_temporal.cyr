@@ -4,6 +4,7 @@
 # every tested value is a whole day (created==updated at 12:00:00), so day
 # granularity reproduces all Rust behavior — year/month keys, %Y-%m-%d range
 # formatting, min/max, and created!=updated comparison. Depends on ai_concepts.
+include "src/core_sort.cyr"
 
 enum TrendDirection { TREND_RISING; TREND_STABLE; TREND_DECLINING; }
 
@@ -119,6 +120,11 @@ fn _temporal_str_lt(a: Str, b: Str): i64 {
     if (na < nb) { return 1; }
     return 0;
 }
+fn _temporal_cmp_str(a, b): i64 {
+    if (_temporal_str_lt(a, b) == 1) { return 0 - 1; }
+    return _temporal_str_lt(b, a);
+}
+fn _temporal_cmp_period(a, b): i64 { return _temporal_cmp_str(load64(a), load64(b)); }
 # find-or-0: PeriodActivity by period key
 fn _temporal_period_find(v, key: Str): i64 {
     var i = 0;
@@ -187,21 +193,8 @@ fn mneme_ai_analyze_temporal(notes): i64 {
         }
         i = i + 1;
     }
-    # sort activity by period ascending (bubble)
-    var m = vec_len(monthly);
-    var a = 0;
-    while (a < m) {
-        var b = 0;
-        while (b + 1 + a < m) {
-            if (_temporal_str_lt(load64(vec_get(monthly, b + 1)), load64(vec_get(monthly, b))) == 1) {
-                var tmp = vec_get(monthly, b);
-                vec_set(monthly, b, vec_get(monthly, b + 1));
-                vec_set(monthly, b + 1, tmp);
-            }
-            b = b + 1;
-        }
-        a = a + 1;
-    }
+    # activity by period, ascending
+    vec_sort_stable_by(monthly, &_temporal_cmp_period);
     # most active month = max by (created+updated); ties → last (matches max_by_key)
     var most_active = 0;
     var best = 0 - 1;
@@ -261,39 +254,12 @@ fn mneme_ai_analyze_temporal(notes): i64 {
         }
         i = i + 1;
     }
-    # sort global concepts by count descending, keep top 10
-    var gm = vec_len(gc);
-    a = 0;
-    while (a < gm) {
-        var gb = 0;
-        while (gb + 1 + a < gm) {
-            if (load64(vec_get(gc, gb + 1) + 8) > load64(vec_get(gc, gb) + 8)) {
-                var gt = vec_get(gc, gb);
-                vec_set(gc, gb, vec_get(gc, gb + 1));
-                vec_set(gc, gb + 1, gt);
-            }
-            gb = gb + 1;
-        }
-        a = a + 1;
-    }
+    mneme_core_sort_int_desc(gc, 8);   # count; the first 10 are used
     # sorted month keys
     var months = vec_new();
     i = 0;
     while (i < vec_len(cbm)) { vec_push(months, load64(vec_get(cbm, i))); i = i + 1; }
-    var mm2 = vec_len(months);
-    a = 0;
-    while (a < mm2) {
-        var mb = 0;
-        while (mb + 1 + a < mm2) {
-            if (_temporal_str_lt(vec_get(months, mb + 1), vec_get(months, mb)) == 1) {
-                var mt = vec_get(months, mb);
-                vec_set(months, mb, vec_get(months, mb + 1));
-                vec_set(months, mb + 1, mt);
-            }
-            mb = mb + 1;
-        }
-        a = a + 1;
-    }
+    vec_sort_stable_by(months, &_temporal_cmp_str);
     # build trends for top concepts
     var trends = vec_new();
     i = 0;

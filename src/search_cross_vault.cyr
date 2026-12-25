@@ -5,6 +5,7 @@
 # f64 scores are IEEE-754 bit patterns (Cyrius convention). Requires math (f64_*).
 # Note ids are 16-byte uuid blobs; the Rust HashMap keys on Uuid — tests reuse the same
 # note_id handle within a vault, so pointer-keying (map_u64) is the faithful equivalent.
+include "src/core_sort.cyr"
 
 # --- CrossVaultSource enum ---
 enum CrossVaultSource {
@@ -108,34 +109,6 @@ fn _cv_result(vault_id, vault_name: Str, note_id, title: Str, path: Str, snippet
     return r;
 }
 
-# stable descending sort by score (bit-pattern f64), preserving insertion order on ties.
-# No break/continue: flag-guarded insertion sort over the vec of CrossVaultResult ptrs.
-fn _cv_sort_desc(all): i64 {
-    var n = vec_len(all);
-    var i = 1;
-    while (i < n) {
-        var cur = vec_get(all, i);
-        var cur_score = load64(cur + 48);
-        var j = i;
-        var moving = 1;
-        while (moving == 1) {
-            if (j == 0) { moving = 0; }
-            else {
-                var prev = vec_get(all, j - 1);
-                # move cur left while prev.score < cur.score (strict → stable on ties)
-                if (f64_ge(load64(prev + 48), cur_score) == 1) { moving = 0; }
-                else {
-                    vec_set(all, j, prev);
-                    j = j - 1;
-                }
-            }
-        }
-        vec_set(all, j, cur);
-        i = i + 1;
-    }
-    return all;
-}
-
 # Merge results from multiple vaults using weighted RRF.
 # vault_results: vec of VaultResults; limit: max results (>=0). Returns vec of CrossVaultResult.
 fn mneme_search_cross_vault_merge(vault_results, limit): i64 {
@@ -208,7 +181,7 @@ fn mneme_search_cross_vault_merge(vault_results, limit): i64 {
         vi = vi + 1;
     }
 
-    _cv_sort_desc(all);
+    mneme_core_sort_f64_desc(all, 48);   # score
 
     # truncate to limit
     var out = vec_new();

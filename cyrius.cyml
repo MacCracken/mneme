@@ -2,9 +2,9 @@
 name = "mneme"
 version = "${file:VERSION}"
 description = "mneme — AI-native knowledge base (Cyrius port, from 21014 lines of Rust)"
-license = "AGPL-3.0"
+license = "AGPL-3.0-only"
 language = "cyrius"
-cyrius = "6.7.18"
+cyrius = "6.7.24"
 
 [build]
 entry = "src/main.cyr"
@@ -12,7 +12,7 @@ output = "mneme"
 dce = true   # 1.2.3: drop unreachable fns (~1.3 MB of the binary)
 
 [deps]
-stdlib = ["string", "fmt", "alloc", "vec", "str", "hashmap", "math", "chrono", "random", "sha1", "ct", "keccak", "thread", "thread_local", "slice", "sigil", "tagged", "fnptr", "bayan", "patra", "fs", "syscalls", "io", "args", "net", "http", "tls", "ws", "async", "atomic", "sandhi", "fdlopen", "dynlib", "mmap", "freelist", "process", "sakshi"]
+stdlib = ["string", "fmt", "alloc", "vec", "str", "hashmap", "math", "chrono", "random", "sha1", "ct", "keccak", "thread", "thread_local", "slice", "sigil", "tagged", "fnptr", "bayan", "bayan-pdf", "unicode", "float_text", "sort", "patra", "fs", "syscalls", "io", "args", "net", "http", "tls", "ws", "async", "atomic", "sandhi", "fdlopen", "dynlib", "mmap", "freelist", "process", "sakshi"]
 
 [test]
 # 1.2.3: test-only leaves — compiled into tests, benches and fuzz harnesses, never into build/mneme.

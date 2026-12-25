@@ -84,6 +84,62 @@ fn _save(pdf: Str, name): i64 {
     return p;
 }
 
+# --- 1.4.0: a TrueType font of two glyphs, built here: an empty .notdef and a box for U+2713 (✓) and U+65E5 (日),
+# 1000 units to the em, both 600 wide. `licence` is OS/2 fsType. ---
+var _ttf: u8[1024];
+var _ttf_n = 0;
+fn _t16(v): i64 { store8(&_ttf + _ttf_n, (v >> 8) & 255); store8(&_ttf + _ttf_n + 1, v & 255); _ttf_n = _ttf_n + 2; return 0; }
+fn _t32(v): i64 { _t16((v >> 16) & 65535); return _t16(v & 65535); }
+var _ttf_tables = 0;
+# start table `tag` here and fill in its place in the directory; its length is written by the next one
+fn _ttable(tag, len): i64 {
+    while ((_ttf_n & 3) != 0) { store8(&_ttf + _ttf_n, 0); _ttf_n = _ttf_n + 1; }
+    var at = _ttf_n;
+    _ttf_n = 12 + _ttf_tables * 16;
+    for (var i = 0; i < 4; i = i + 1) { store8(&_ttf + _ttf_n + i, load8(tag + i)); }
+    _ttf_n = _ttf_n + 4;
+    _t32(0);
+    _t32(at);
+    _t32(len);
+    _ttf_tables = _ttf_tables + 1;
+    _ttf_n = at;
+    return 0;
+}
+fn _tiny_font(licence): i64 {
+    memset(&_ttf, 0, 1024);
+    _ttf_n = 0;
+    _ttf_tables = 0;
+    _t32(65536); _t16(8); _t16(128); _t16(3); _t16(0);
+    _ttf_n = 12 + 8 * 16;
+    _ttable("OS/2", 10);
+    _t16(0); _t16(600); _t16(400); _t16(5); _t16(licence);
+    _ttable("cmap", 52);
+    _t16(0); _t16(1); _t16(3); _t16(10); _t32(12);
+    _t16(12); _t16(0); _t32(40); _t32(0); _t32(2);
+    _t32(0x2713); _t32(0x2713); _t32(1);
+    _t32(0x65E5); _t32(0x65E5); _t32(1);
+    _ttable("glyf", 36);
+    _t16(1); _t16(50); _t16(0); _t16(550); _t16(700);            # one contour, its box
+    _t16(3); _t16(0); _t32(0x01010101);                           # four points on the curve
+    _t16(50); _t16(500); _t16(0); _t16(0 - 500);                  # x steps
+    _t16(0); _t16(0); _t16(700); _t16(0); _t16(0);                # y steps, and padding
+    _ttable("head", 54);
+    _t32(65536); _t32(65536); _t32(0); _t32(0x5F0F3CF5); _t16(0); _t16(1000);
+    _t32(0); _t32(0); _t32(0); _t32(0);
+    _t16(0); _t16(0); _t16(600); _t16(700); _t16(0); _t16(8); _t16(2); _t16(0); _t16(0);
+    _ttable("hhea", 36);
+    _t32(65536); _t16(800); _t16(0 - 200); _t16(0);
+    for (var i = 0; i < 12; i = i + 1) { _t16(0); }
+    _t16(2);
+    _ttable("hmtx", 8);
+    _t16(600); _t16(0); _t16(600); _t16(50);
+    _ttable("loca", 6);
+    _t16(0); _t16(0); _t16(18);
+    _ttable("maxp", 6);
+    _t32(0x00005000); _t16(2);
+    return str_clone(str_new(&_ttf, _ttf_n));
+}
+
 fn main() {
     alloc_init();
     test_group("io_export_pdf");
@@ -165,6 +221,18 @@ fn main() {
     assert_eq(mneme_io_export_notes_to_pdf(notes, d6, mneme_io_pdf_options_default()), 2, "multiple count 2");
     assert_eq(file_exists(_cstr(_join(d6, "note-one.pdf"))), 1, "note-one.pdf exists");
     assert_eq(file_exists(_cstr(_join(d6, "note-two.pdf"))), 1, "note-two.pdf exists");
+
+    # a long title does not stop the export of the notes after it: its file name is shortened (ADR 019)
+    var dlong = _dir();
+    var tlong = str_builder_new();
+    for (var li = 0; li < 85; li = li + 1) { str_builder_add_cstr(tlong, "é "); }
+    for (var lj = 0; lj < 84; lj = lj + 1) { str_builder_add_cstr(tlong, "é"); }
+    var lnotes = vec_new();
+    vec_push(lnotes, mneme_io_pdf_note_new(str_builder_build(tlong), str_from("Content."), vec_new()));
+    vec_push(lnotes, mneme_io_pdf_note_new(str_from("Note Two"), str_from("Content two."), vec_new()));
+    xunlink(_cstr(_join(dlong, "note-two.pdf")));   # from an earlier run
+    assert_eq(mneme_io_export_notes_to_pdf(lnotes, dlong, mneme_io_pdf_options_default()), 2, "both are exported");
+    assert_eq(file_exists(_cstr(_join(dlong, "note-two.pdf"))), 1, "the second one too");
 
     # export_pdf_with_page_break
     var d7 = _dir();
@@ -297,6 +365,52 @@ fn main() {
     assert(pbad != 0, "malformed UTF-8 still renders");
     assert_eq(str_index_of_cstr(_extract(pbad), "a?b") >= 0, 1, "the malformed byte is '?'");
 
+    # --- 1.4.0: a word wider than the column is broken, and nothing of it is lost. bayan_pdf_wrap left it whole, so a
+    # long address ran off the page. ---
+    var addr = str_builder_new();
+    str_builder_add_cstr(addr, "https://example.com/");
+    for (var ai = 0; ai < 20; ai = ai + 1) { str_builder_add_cstr(addr, "WiderThan"); }
+    var addr_s = str_builder_build(addr);
+    var pa = _render_s(str_from("Address"), addr_s);
+    _save(pa, "address.pdf");
+    var al = _xlines(_extract(pa));
+    assert_eq(_widest(al, PDF_FONT_HELVETICA, 11) <= 451, 1, "every piece of a 200-character address fits the column");
+    var joined = str_builder_new();
+    for (var aj = 1; aj < vec_len(al); aj = aj + 1) { str_builder_add(joined, vec_get(al, aj)); }
+    assert(str_eq(str_builder_build(joined), addr_s), "and the pieces make up the address");
+
+    # a character of the title counts once, though the title is also the document's
+    _render("Done ✓", "x");
+    assert_eq(mneme_io_pdf_substituted(), 1, "a substituted character of the title counts once");
+    # and the document's title keeps it: PDF text strings are UTF-16, in any viewer's font (U+2713 is 2713)
+    assert(str_index_of_cstr(_render("✓", "x"), "/Title <FEFF2713>") > 0, "the document title is not substituted");
+
+    # --- 1.4.0: a font for what the standard ones lack ---
+    var fopt = mneme_io_pdf_options_with_font(_tiny_font(0));
+    assert_neq(fopt, 0, "a TrueType font is taken");
+    var tick = mneme_io_pdf_note_new(str_from("Fonts ✓"), str_from("login ✓ — 日 λ\n\n- item 日\n\n```\ncode ✓\n```\n"), vec_new());
+    var pf = mneme_io_render_pdf_with(tick, fopt);
+    assert(pf != 0, "a note is rendered with it");
+    _save(pf, "font.pdf");
+    var tf = _extract(pf);
+    assert(str_index_of_cstr(tf, "Fonts ✓") >= 0, "the title's check mark reads back");
+    assert(str_index_of_cstr(tf, "login ✓ — 日 ?") >= 0, "so do the paragraph's characters; one in no font is '?'");
+    assert(str_index_of_cstr(tf, "* item 日") >= 0, "and the list item's");
+    assert(str_index_of_cstr(tf, "code ✓") >= 0, "and the code's");
+    assert_eq(mneme_io_pdf_substituted(), 1, "only the one no font has is counted");
+    assert(str_index_of_cstr(pf, "/FontFile2") > 0, "the font is embedded");
+    assert(str_index_of_cstr(pf, "/BaseFont /Helvetica ") > 0 || str_index_of_cstr(pf, "/BaseFont /Helvetica\n") > 0, "text the standard fonts have keeps them");
+    var ffile = _join(_dir(), "with-font.pdf");
+    xmkdir_p(_cstr(path_dirname(ffile)), 493);
+    assert_eq(mneme_io_export_note_to_pdf(tick, ffile, fopt), 0, "the exporter takes the options");
+    var onbuf = alloc(65536);
+    var ondisk = str_new(onbuf, file_read_all(_cstr(ffile), onbuf, 65536));
+    assert(str_eq(ondisk, pf), "and writes the same document");
+    assert_eq(str_index_of_cstr(mneme_io_render_pdf(tick), "/FontFile2") < 0, 1, "without them no font is embedded");
+    assert_eq(mneme_io_pdf_options_with_font(_tiny_font(2)), 0, "a font whose licence forbids embedding is refused");
+    assert(strstr(mneme_io_pdf_error(), "licence") >= 0, "by name");
+    assert_eq(mneme_io_pdf_options_with_font(str_from("not a font at all")), 0, "so is something else");
+
     # the unterminated-fence diagnostic is surfaced (ADR 015 recorded it; nothing reported it)
     _render("Fence", "intro\n```\ncode\nTAIL");
     assert_eq(str_index_of_cstr(mneme_io_pdf_warning(), "unclosed ``` fence") >= 0, 1, "an unclosed fence is a warning");
@@ -319,4 +433,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

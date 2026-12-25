@@ -47,21 +47,6 @@ fn _api_kv_str(sb, key, val: Str): i64 {
     str_builder_putc(sb, 34);
     return 0;
 }
-# compact f64 → decimal (3 places)
-fn _api_f64_str(x): i64 {
-    var sb = str_builder_new();
-    if (f64_le(x, f64_from(0)) == 1 && x != 0) { str_builder_putc(sb, 45); x = f64_neg(x); }   # x != +0.0 (its bits are 0)
-    var ip = f64_to(f64_trunc(x));
-    var scaled = f64_to(f64_round(f64_mul(f64_sub(x, f64_from(ip)), f64_from(1000))));
-    if (scaled >= 1000) { ip = ip + 1; scaled = scaled - 1000; }
-    str_builder_add_int(sb, ip);
-    str_builder_putc(sb, 46);
-    str_builder_add_int(sb, scaled / 100);
-    str_builder_add_int(sb, (scaled / 10) % 10);
-    str_builder_add_int(sb, scaled % 10);
-    return str_builder_build(sb);
-}
-
 # --- request-body JSON getters (flat) ---
 # reads a JSON string value, unescaping \n \t \r \" \\ \/ (serde-compatible)
 fn _api_json_str(body: Str, quoted_key): i64 {
@@ -397,7 +382,7 @@ fn _h_search(state, path): i64 {
         str_builder_add_cstr(sb, ",");
         _api_kv_str(sb, "snippet", mneme_search_result_snippet(r));
         str_builder_add_cstr(sb, ",\"score\":");
-        str_builder_add(sb, _api_f64_str(mneme_search_result_score(r)));
+        fmt_float_serde(sb, mneme_search_result_score(r));
         str_builder_add_cstr(sb, ",\"source\":\"fulltext\",\"trust\":1.0}");
         i = i + 1;
     }
@@ -450,13 +435,7 @@ fn _h_concepts(state, id_seg): i64 {
     while (i < vec_len(concepts)) {
         var c = vec_get(concepts, i);
         if (i > 0) { str_builder_putc(sb, 44); }
-        str_builder_putc(sb, 123);
-        _api_kv_str(sb, "term", mneme_ai_concept_term(c));
-        str_builder_add_cstr(sb, ",");
-        _api_kv_str(sb, "kind", mneme_ai_concept_kind_str(mneme_ai_concept_kind(c)));
-        str_builder_add_cstr(sb, ",\"occurrences\":");
-        str_builder_add_int(sb, mneme_ai_concept_occurrences(c));
-        str_builder_putc(sb, 125);
+        str_builder_add(sb, mneme_ai_concept_to_json(c));
         i = i + 1;
     }
     str_builder_putc(sb, 93);
@@ -480,7 +459,7 @@ fn _h_suggest_tags(state, id_seg): i64 {
         str_builder_putc(sb, 123);
         _api_kv_str(sb, "tag", mneme_ai_tag_suggestion_tag(s));
         str_builder_add_cstr(sb, ",\"confidence\":");
-        str_builder_add(sb, _api_f64_str(mneme_ai_tag_suggestion_confidence(s)));
+        fmt_float_serde(sb, mneme_ai_tag_suggestion_confidence(s));
         str_builder_putc(sb, 125);
         i = i + 1;
     }

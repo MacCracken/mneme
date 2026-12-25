@@ -98,7 +98,7 @@ fn mneme_ai_training_trust_override(timestamp, note_id, old_provenance, new_trus
     str_builder_add_cstr(sb, "\",\"old_provenance\":\"");
     _te_add_escaped(sb, old_provenance);
     str_builder_add_cstr(sb, "\",\"new_trust\":");
-    str_builder_add_int(sb, new_trust);   # f64 bits placeholder (real-value formatting deferred; untested)
+    fmt_float_serde(sb, new_trust);   # 1.4.0: the raw f64 bits went out, 4602678819172646912 for 0.5
     str_builder_add_cstr(sb, "}");
     return _te_record_new(RECORD_TRUST_OVERRIDE, str_builder_build(sb));
 }
@@ -220,7 +220,7 @@ fn mneme_ai_training_log_export_jsonl(log): i64 {
 }
 fn mneme_ai_training_log_clear(log): i64 {
     var path = _te_cstr(load64(log));
-    if (file_exists(path) == 1) { sys_unlink(path); }
+    if (file_exists(path) == 1) { xunlink(path); }
     return 1;
 }
 # read_filtered: record_type (0=None cstr) and since (0=None epoch)
